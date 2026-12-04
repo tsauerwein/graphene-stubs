@@ -66,16 +66,14 @@ Currently not supported:
 
 ## Development Setup
 
-First, clone the repo and cd into it. Then _install_ the repo (`pip install -e .`).
+The project uses [uv](https://docs.astral.sh/uv/). First, clone the repo and cd into it. Then:
+```
+uv sync
+```
 
-Then:
-```
-export MYPY_TEST_PREFIX=./test
-```
+This creates `.venv` and installs the repo (in editable mode) along with the development dependencies.
 
 To run the tests:
 ```
-pytest -n 0 -p no:flaky
+MYPY_TEST_PREFIX=./test uv run pytest
 ```
-
-Note that `"-n 0 -p no:flaky"` are related to pytest plugins you may not have installed, so you may only have to run `pytest`.

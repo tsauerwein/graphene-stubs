@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "graphene-stubs"
+version = "0.16"
+description = "Graphene stubs and mypy plugin"
+readme = "README.md"
+license = { text = "MIT License" }
+authors = [{ name = "Cohen Karnell", email = "cohen@trialspark.com" }]
+requires-python = ">=3.10"
+dependencies = [
+    "mypy>=0.750",
+    "typing-extensions>=3.6.5",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+]
+
+[project.urls]
+Homepage = "https://github.com/trialspark/graphene-stubs"
+
+[dependency-groups]
+dev = [
+    "graphene",
+    "pytest",
+]
+
+[tool.setuptools]
+py-modules = ["graphene_plugin", "graphene_typing"]
+packages = ["graphene-stubs"]
+
+[tool.setuptools.package-data]
+"graphene-stubs" = ["**/*.pyi"]
+
+[tool.uv]
+# Mypy can only discover the stubs through a plain `.pth` entry, not through the import hook that setuptools'
+# default editable mode uses.
+config-settings = { editable_mode = "compat" }
