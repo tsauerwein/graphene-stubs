@@ -1965,3 +1965,46 @@ preferred = CommsDeliveryPreference.POSTAL_MAIL
 [out]
 Success: no issues found in 1 source file
 
+
+[case test_connection_subclass_has_edge_class]
+import graphene
+from graphene import relay
+
+class Thing(graphene.ObjectType):
+    name = graphene.String()
+
+class ThingConnection(relay.Connection):
+    class Meta:
+        node = Thing
+
+def build(connection_type: type[relay.Connection]) -> graphene.Connection:
+    edges = [connection_type.Edge(node=Thing(name="a"), cursor="x")]
+    return connection_type(edges=edges, page_info=relay.PageInfo())
+
+ThingConnection.Edge(node=Thing(name="a"), cursor="x")
+edge = ThingConnection.Edge(node=Thing(name="a"), cursor="x")
+reveal_type(edge.cursor)
+reveal_type(edge.node)
+
+[out]
+main:17: note: Revealed type is "Any"
+main:18: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_connection_subclass_with_own_nested_edge_class_passes]
+import graphene
+from graphene import relay
+
+class Thing(graphene.ObjectType):
+    name = graphene.String()
+
+class ThingConnection(relay.Connection):
+    class Meta:
+        node = Thing
+
+    class Edge:
+        extra = graphene.String()
+
+[out]
+Success: no issues found in 1 source file
