@@ -6,6 +6,7 @@ from typing import Optional, Callable, Type as TypeOf, List, Any, Dict, cast, Un
 
 from mypy.checker import TypeChecker
 from mypy.checkmember import analyze_member_access
+from mypy.maptype import map_instance_to_supertype
 from mypy.nodes import AssignmentStmt, Decorator, CallExpr, Argument, TypeInfo, FuncDef, Statement, ClassDef, \
     TupleExpr, Expression, MypyFile, ExpressionStmt, MemberExpr, Var, SymbolTableNode, MDEF, CastExpr, \
     RefExpr, NameExpr
@@ -13,7 +14,9 @@ from mypy.options import Options
 from mypy.plugin import Plugin, AttributeContext, ClassDefContext, SemanticAnalyzerPluginInterface
 from mypy.state import state
 from mypy.subtypes import is_subtype, is_equivalent
-from mypy.types import AnyType, CallableType, Instance, TypeOfAny, Type, NoneType, UnionType, UnboundType
+from mypy.typevars import fill_typevars
+from mypy.types import AnyType, CallableType, Instance, TypeOfAny, Type, NoneType, UnionType, UnboundType, \
+    get_proper_type
 
 RESOLVER_PREFIX = 'resolve_'
 
@@ -25,6 +28,8 @@ GRAPHENE_NONNULL_NAME = 'graphene.types.structures.NonNull'
 GRAPHENE_OBJECTTYPE_NAME = 'graphene.types.objecttype.ObjectType'
 GRAPHENE_SCHEMA_NAME = 'graphene.types.schema.Schema'
 GRAPHENE_FIELD_NAME = 'graphene.types.field.Field'
+GRAPHENE_INPUTFIELD_NAME = 'graphene.types.inputfield.InputField'
+GRAPHENE_INPUTOBJECTTYPE_NAME = 'graphene.types.inputobjecttype.InputObjectType'
 GRAPHENE_SCALAR_NAME = 'graphene.types.scalars.Scalar'
 GRAPHENE_UNMOUNTED_TYPE_NAME = 'graphene.types.unmountedtype.UnmountedType'
 GRAPHENE_STRUCTURE_NAME = 'graphene.types.structures.Structure'
@@ -326,6 +331,46 @@ def _get_python_type_from_graphene_field_instantiation(
     )
 
 
+def _get_field_attribute_type(semanal: SemanticAnalyzerPluginInterface, statement: Statement) -> Optional[Type]:
+    """
+    Given some `ClassDef` statement, return the type that the attribute has on *instances* at runtime if the statement
+    is a `Field()`/`InputField()` declaration (or a declaration using a subclass of one of those), or `None` otherwise.
+
+    Graphene replaces such declarations with plain values, so `Thing(count=2).count` is `2` at runtime, not a `Field`.
+    E.g.:
+
+    * `count = Field(Int)` => `Union[builtins.int, None]`
+    * `count = Field(Int, required=True)` => `builtins.int`
+    * `count = SomeCustomField(Int)` => `Union[builtins.int, None]`
+    """
+
+    if not isinstance(statement, AssignmentStmt) or len(statement.lvalues) != 1:
+        return None
+
+    call_expr = statement.rvalue
+    if not isinstance(call_expr, CallExpr) or not isinstance(call_expr.callee, RefExpr):
+        return None
+
+    callee_node = call_expr.callee.node
+    field_names = (GRAPHENE_FIELD_NAME, GRAPHENE_INPUTFIELD_NAME)
+    if not isinstance(callee_node, TypeInfo) or not _type_is_a(callee_node, field_names):
+        return None
+
+    # The graphene type is either the first positional argument or passed as `type_=`
+    if call_expr.args and not call_expr.arg_names[0]:
+        graphene_type: Optional[Expression] = call_expr.args[0]
+    else:
+        graphene_type = _get_argument_value_expression(call_expr, 'type_')
+    if graphene_type is None:
+        return None
+
+    attribute_type = _get_python_type_from_graphene_field_first_argument(
+        semanal, graphene_type, covariant=True, nullable=not _is_required_kwarg_true(call_expr)
+    )
+
+    return None if isinstance(attribute_type, AnyType) else attribute_type
+
+
 def _get_python_type_from_graphene_argument_instantiation(
     semanal: SemanticAnalyzerPluginInterface, expression: CallExpr
 ) -> Type:
@@ -368,15 +413,20 @@ def _get_python_type_from_graphene_argument_instantiation(
 def _get_graphene_subclass_runtime_type(type_info: TypeInfo) -> Type:
     """
     Get the type that an `ObjectType`/`Interface` child class should serialize at runtime (via the type argument passed
-    to `ObjectType`/`Interface`) (e.g. `ObjectType[Foo] -> Foo`)
+    to `ObjectType`/`Interface`) (e.g. `ObjectType[Foo] -> Foo`). The class doesn't have to inherit directly from
+    `ObjectType`/`Interface`, so the type argument is looked up through the whole class hierarchy.
     """
 
     graphene_base = next(
-        base for base in type_info.bases if base.type.fullname in (GRAPHENE_OBJECTTYPE_NAME, GRAPHENE_INTERFACE_NAME)
+        (base for base in type_info.mro if base.fullname in (GRAPHENE_OBJECTTYPE_NAME, GRAPHENE_INTERFACE_NAME)), None
     )
+    if graphene_base is None:
+        return AnyType(TypeOfAny.unannotated)
+
     # Note: even if no type argument was passed to `ObjectType`/`Interface` when it was sub-classed, there will still be
     # an item in the `args` list below. It will just be `Any`.
-    return graphene_base.args[0]
+    mapped_base = map_instance_to_supertype(fill_typevars(type_info), graphene_base)
+    return mapped_base.args[0] if mapped_base.args else AnyType(TypeOfAny.unannotated)
 
 
 @dataclass
@@ -682,6 +732,15 @@ class GraphenePlugin(Plugin):
         super().__init__(options)
 
         self._graphene_objects: Dict[str, Union[ObjectTypeInfo, InterfaceInfo]] = {}
+        # Maps the fullname of a field attribute (e.g. `main.Thing.count`) to the type it has on instances at runtime
+        self._field_attribute_types: Dict[str, Type] = {}
+
+    def _collect_field_attribute_types(self, semanal: SemanticAnalyzerPluginInterface, classdef: ClassDef) -> None:
+        for statement in classdef.defs.body:
+            attribute_type = _get_field_attribute_type(semanal, statement)
+            if attribute_type is not None:
+                assert isinstance(statement, AssignmentStmt) and isinstance(statement.lvalues[0], NameExpr)
+                self._field_attribute_types[f'{classdef.info.fullname}.{statement.lvalues[0].name}'] = attribute_type
 
     def get_base_class_hook(self, fullname: str) -> Optional[Callable[[ClassDefContext], None]]:
         def collect_graphene_subclass(ctx: ClassDefContext) -> None:
@@ -701,6 +760,8 @@ class GraphenePlugin(Plugin):
 
             module = ctx.api.modules[ctx.cls.info.module_name]
 
+            self._collect_field_attribute_types(ctx.api, ctx.cls)
+
             if _type_is_a(ctx.cls.info, GRAPHENE_OBJECTTYPE_NAME):
                 self._graphene_objects[ctx.cls.info.fullname] = ObjectTypeInfo.for_classdef(ctx.api, ctx.cls)
             elif _type_is_a(ctx.cls.info, GRAPHENE_INTERFACE_NAME):
@@ -719,8 +780,23 @@ class GraphenePlugin(Plugin):
             _add_var_to_class(NOOP_ATTR_NAME, NoneType(), ctx.cls.info)
             _add_attr_access_to_module(module, ctx.cls.info, NOOP_ATTR_NAME)
 
+        def collect_input_object_type_subclass(ctx: ClassDefContext) -> None:
+            """
+            Collect the runtime types of the fields of graphene `InputObjectType` child classes. Unlike `ObjectType`s
+            these have no resolvers, so there is nothing to type-check.
+            """
+
+            if not ctx.api.final_iteration:
+                ctx.api.defer()
+                return
+
+            self._collect_field_attribute_types(ctx.api, ctx.cls)
+
         if fullname in (GRAPHENE_OBJECTTYPE_NAME, GRAPHENE_INTERFACE_NAME):
             return collect_graphene_subclass
+
+        if fullname == GRAPHENE_INPUTOBJECTTYPE_NAME:
+            return collect_input_object_type_subclass
 
         return None
 
@@ -826,6 +902,23 @@ class GraphenePlugin(Plugin):
 
         if fullname.endswith(NOOP_ATTR_NAME):
             return process_gql_schema
+
+        field_attribute_type = self._field_attribute_types.get(fullname)
+        if field_attribute_type is not None:
+
+            def use_field_runtime_type(ctx: AttributeContext) -> Type:
+                """
+                Graphene replaces field declarations with plain values on instances. The stubs make such instance
+                access `Any` (see `Field.__get__`), so replace that with the type we figured out. Class access (which
+                still yields the field itself) and assignments are left alone.
+                """
+
+                if ctx.is_lvalue or not isinstance(get_proper_type(ctx.default_attr_type), AnyType):
+                    return ctx.default_attr_type
+
+                return field_attribute_type
+
+            return use_field_runtime_type
 
         return None
 

@@ -1594,53 +1594,108 @@ class Employee(ObjectType[PersonModel]):
 Success: no issues found in 1 source file 
 
 
-[case test_field_attribute_is_any_on_instances]
+[case test_field_attribute_has_runtime_type_on_instances]
+from graphene import ObjectType, Field, Int
+
+class Thing(ObjectType):
+    count = Field(Int)
+    required_count = Field(Int, required=True)
+
+reveal_type(Thing.count)
+t = Thing(count=2)
+reveal_type(t.count)
+reveal_type(t.required_count)
+x: int = t.required_count
+
+[out]
+main:7: note: Revealed type is "graphene.types.field.Field"
+main:9: note: Revealed type is "int | None"
+main:10: note: Revealed type is "int"
+Success: no issues found in 1 source file
+
+
+[case test_nullable_field_attribute_is_not_assignable_to_non_nullable_type]
 from graphene import ObjectType, Field, Int
 
 class Thing(ObjectType):
     count = Field(Int)
 
-reveal_type(Thing.count)
-t = Thing(count=2)
-reveal_type(t.count)
-x: int = t.count
+x: int = Thing(count=2).count
 
 [out]
-main:6: note: Revealed type is "graphene.types.field.Field"
-main:8: note: Revealed type is "Any"
+main:6: error: Incompatible types in assignment (expression has type "int | None", variable has type "int")  [assignment]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_field_attribute_runtime_type_for_wrapped_types]
+from graphene import ObjectType, Field, Int, String, List, NonNull
+
+class Thing(ObjectType):
+    names = Field(List(String))
+    ids = Field(NonNull(List(NonNull(Int))))
+
+t = Thing()
+reveal_type(t.names)
+reveal_type(t.ids)
+
+[out]
+main:8: note: Revealed type is "typing.Sequence[str | None] | None"
+main:9: note: Revealed type is "typing.Sequence[int]"
 Success: no issues found in 1 source file
 
 
-[case test_field_subclass_attribute_is_any_on_instances]
+[case test_field_attribute_is_any_when_graphene_type_is_unknown]
+from typing import Any
+from graphene import ObjectType, Field
+
+def some_type() -> Any: ...
+
+class Thing(ObjectType):
+    count = Field(some_type())
+
+reveal_type(Thing().count)
+
+[out]
+main:9: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_field_subclass_attribute_has_runtime_type_on_instances]
 from typing import Any
 from graphene import ObjectType, Field, Int
 
 class MyField(Field):
-    def __init__(self, type_: Any, required_permissions: int | None = None) -> None: ...
+    def __init__(self, type_: Any, required: bool = False, required_permissions: int | None = None) -> None: ...
 
 class Thing(ObjectType):
     count = MyField(Int, required_permissions=1)
+    required_count = MyField(Int, required=True)
+    keyword_count = MyField(type_=Int, required=True)
 
 reveal_type(Thing.count)
 t = Thing(count=2)
 reveal_type(t.count)
-x: int = t.count
+reveal_type(t.required_count)
+reveal_type(t.keyword_count)
 
 [out]
-main:10: note: Revealed type is "main.MyField"
-main:12: note: Revealed type is "Any"
+main:12: note: Revealed type is "main.MyField"
+main:14: note: Revealed type is "int | None"
+main:15: note: Revealed type is "int"
+main:16: note: Revealed type is "int"
 Success: no issues found in 1 source file
 
 
-[case test_field_attribute_is_any_inside_resolver_with_plugin_checks]
+[case test_field_attribute_inside_resolver_has_runtime_type_and_plugin_checks_still_run]
 from typing import Optional
 from graphene import ObjectType, Field, ResolveInfo, Int, String, Schema
 
 class Thing(ObjectType):
-    count = Field(Int)
+    count = Field(Int, required=True)
     name = Field(String)
 
     def resolve_name(self, info: ResolveInfo) -> Optional[str]:
+        reveal_type(self.count)
         x: int = self.count
         return 'hi'
 
@@ -1651,24 +1706,28 @@ class Thing(ObjectType):
 Schema(query=Thing)
 
 [out]
-main:13: error: No field with name "other" defined  [misc]
+main:9: note: Revealed type is "int"
+main:14: error: No field with name "other" defined  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
-[case test_input_field_attribute_is_any_on_instances]
-from graphene import InputObjectType, InputField, Int
+[case test_input_field_attribute_has_runtime_type_on_instances]
+from graphene import InputObjectType, InputField, Int, String
 
 class Thing(InputObjectType):
-    count = InputField(Int)
+    count = InputField(Int, required=True)
+    name = InputField(String)
 
 reveal_type(Thing.count)
 t = Thing(count=2)
 reveal_type(t.count)
+reveal_type(t.name)
 x: int = t.count
 
 [out]
-main:6: note: Revealed type is "graphene.types.inputfield.InputField"
-main:8: note: Revealed type is "Any"
+main:7: note: Revealed type is "graphene.types.inputfield.InputField"
+main:9: note: Revealed type is "int"
+main:10: note: Revealed type is "str | None"
 Success: no issues found in 1 source file
 
 
@@ -1766,6 +1825,32 @@ class Thing(ObjectType):
         return self.name
 
 Schema(query=Thing)
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_field_of_indirect_object_type_subclass_passes]
+from typing import Optional
+from graphene import ObjectType, Field, ResolveInfo, Schema
+
+class Foo:
+    name: str
+
+class BaseType(ObjectType[Foo]):
+    pass
+
+class ChildType(BaseType):
+    pass
+
+class Query(ObjectType):
+    child = Field(ChildType)
+
+    @staticmethod
+    def resolve_child(_: None, __: ResolveInfo) -> Optional[Foo]:
+        return None
+
+Schema(query=Query)
 
 [out]
 Success: no issues found in 1 source file
