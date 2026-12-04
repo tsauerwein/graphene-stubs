@@ -57,6 +57,7 @@ For classes with the base class `ObjectType`:
 - Erroring when resolvers are defined that don't have corresponding field attributes.
 - Erroring when the types defined in field attribute `Argument`s don't match up with type annotations in resolvers *perfectly*.
 - Erroring when a resolver's return type does not match the corresponding field attribute definition
+- Erroring when an `ObjectType` is instantiated with arguments that don't match its fields (unknown or repeated arguments, too many positional arguments, and wrong types for scalar, enum and list fields). Classes whose fields can't be determined statically (e.g. the ones that inherit from `relay.Connection`, or that declare `interfaces` in an inherited `Meta` class) are not checked.
 - Some amount of robustness for all of the above features, including type checking custom scalar types out of the box, following `Interface`s defined in a `Meta` class on the `ObjectType` to see additional fields, typing `graphene.Enum` types correctly as strings, supporting both static and non-static resolver methods.
 
 

@@ -2008,3 +2008,208 @@ class ThingConnection(relay.Connection):
 
 [out]
 Success: no issues found in 1 source file
+
+
+[case test_object_type_constructor_accepts_declared_fields]
+from graphene import ObjectType, Field, Int, String, List
+
+class Thing(ObjectType):
+    count = Field(Int)
+    name = Field(String, required=True)
+    names = Field(List(String))
+
+Thing()
+Thing(count=1)
+Thing(count=None, name='a', names=['b'])
+Thing(1, 'a', ['b'])
+Thing(1, name='a')
+Thing(names=('b', 'c'))
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_object_type_constructor_checks_argument_types]
+from graphene import ObjectType, Field, Int, String, NonNull, List
+
+class Thing(ObjectType):
+    count = Field(Int)
+    name = Field(String, required=True)
+    names = Field(List(NonNull(String)))
+
+Thing(count='1')
+Thing(name=None)
+Thing(names=['a', None])
+Thing(1, 2)
+
+[out]
+main:8: error: Argument "count" to "Thing" has incompatible type "str"; expected "int | None"  [arg-type]
+main:9: error: Argument "name" to "Thing" has incompatible type "None"; expected "str"  [arg-type]
+main:10: error: List item 1 has incompatible type "None"; expected "str"  [list-item]
+main:11: error: Argument 2 to "Thing" has incompatible type "int"; expected "str"  [arg-type]
+Found 4 errors in 1 file (checked 1 source file)
+
+
+[case test_object_type_constructor_with_unknown_or_repeated_argument_throws]
+from graphene import ObjectType, Field, Int
+
+class Thing(ObjectType):
+    count = Field(Int)
+
+Thing(nope=1)
+Thing(1, 2)
+Thing(1, count=2)
+
+[out]
+main:6: error: Unexpected keyword argument "nope" for "Thing"  [call-arg]
+main:7: error: Too many arguments for "Thing"  [call-arg]
+main:8: error: "Thing" gets multiple values for keyword argument "count"  [misc]
+Found 3 errors in 1 file (checked 1 source file)
+
+
+[case test_object_type_constructor_includes_fields_of_base_classes]
+from graphene import ObjectType, Field, Int, String
+
+class Base(ObjectType):
+    id = Field(Int, required=True)
+
+class Child(Base):
+    name = Field(String)
+
+class GrandChild(Child):
+    other = Field(Int)
+
+Child(1, 'a')
+Child(id=1, name='a')
+GrandChild(1, 'a', 2)
+GrandChild(other=2, id=1)
+Child(other=2)
+GrandChild(id='1')
+
+[out]
+main:16: error: Unexpected keyword argument "other" for "Child"  [call-arg]
+main:17: error: Argument "id" to "GrandChild" has incompatible type "str"; expected "int"  [arg-type]
+Found 2 errors in 1 file (checked 1 source file)
+
+
+[case test_object_type_constructor_includes_fields_of_interfaces]
+from graphene import ObjectType, Interface, Field, Int, String
+
+class Named(Interface):
+    title = Field(String)
+
+class Thing(ObjectType):
+    class Meta:
+        interfaces = (Named,)
+
+    count = Field(Int)
+
+class SubThing(Thing):
+    extra = Field(Int)
+
+# The fields of the interfaces come first
+Thing('a', 1)
+Thing(title='a', count=1)
+SubThing('a', 1, 2)
+Thing(title=1)
+SubThing(nope=1)
+
+[out]
+main:19: error: Argument "title" to "Thing" has incompatible type "int"; expected "str | None"  [arg-type]
+main:20: error: Unexpected keyword argument "nope" for "SubThing"  [call-arg]
+Found 2 errors in 1 file (checked 1 source file)
+
+
+[case test_object_type_constructor_accepts_anything_for_nested_object_types_and_shorthand_fields]
+import graphene
+from graphene import ObjectType, Field, Int, List
+
+class Other(ObjectType):
+    count = Field(Int)
+
+class Thing(ObjectType):
+    other = Field(Other)
+    others = Field(List(Other))
+    name = graphene.String()
+    numbers = graphene.List(Int)
+
+Thing(other=Other(), others=[Other(count=1)], name='a', numbers=[1])
+Thing(other=1, others='a', name=2, numbers='b')
+Thing(1, 2, 3, 4, 5)
+
+[out]
+main:15: error: Too many arguments for "Thing"  [call-arg]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_object_type_with_own_constructor_keeps_it]
+from graphene import ObjectType, Field, Int
+
+class Thing(ObjectType):
+    count = Field(Int)
+
+    def __init__(self, value: str) -> None:
+        super().__init__(count=int(value))
+
+class SubThing(Thing):
+    other = Field(Int)
+
+Thing('1')
+SubThing('1')
+Thing(count=1)
+
+[out]
+main:14: error: Unexpected keyword argument "count" for "Thing"  [call-arg]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_object_type_constructor_with_unknown_fields_accepts_anything]
+from typing import Any
+from graphene import ObjectType, Field, Int, relay
+
+def make_field() -> Any:
+    ...
+
+class Created(ObjectType):
+    count = Field(Int)
+    dynamic = make_field()
+
+class Connection(relay.Connection, node=Created):
+    pass
+
+class MetaBase:
+    description = 'a thing'
+
+class Inherited(ObjectType):
+    class Meta(MetaBase):
+        pass
+
+    count = Field(Int)
+
+class SubCreated(Created):
+    other = Field(Int)
+
+Created(whatever=1)
+SubCreated(whatever=1)
+Connection(edges=[], page_info=None)
+Inherited(count=1)
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_object_type_constructor_accepts_decimal_for_float_fields]
+from decimal import Decimal
+from graphene import ObjectType, Field, Float, List, NonNull
+
+class Coordinates(ObjectType):
+    latitude = Field(Float)
+    longitude = Field(NonNull(Float), required=True)
+    others = Field(List(Float))
+
+Coordinates(latitude=Decimal('1.5'), longitude=2, others=[Decimal('1'), 2.5, 3])
+Coordinates(latitude='1.5')
+
+[out]
+main:10: error: Argument "latitude" to "Coordinates" has incompatible type "str"; expected "float | Decimal | None"  [arg-type]
+Found 1 error in 1 file (checked 1 source file)

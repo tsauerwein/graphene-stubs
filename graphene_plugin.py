@@ -9,8 +9,9 @@ from mypy.checkmember import analyze_member_access
 from mypy.maptype import map_instance_to_supertype
 from mypy.nodes import AssignmentStmt, Decorator, CallExpr, Argument, TypeInfo, FuncDef, Statement, ClassDef, \
     TupleExpr, Expression, MypyFile, ExpressionStmt, MemberExpr, Var, SymbolTableNode, MDEF, CastExpr, \
-    RefExpr, NameExpr
+    RefExpr, NameExpr, ListExpr, TypeAlias, ARG_POS, ARG_OPT, ARG_NAMED_OPT
 from mypy.options import Options
+from mypy.plugins.common import add_method_to_class
 from mypy.plugin import Plugin, AttributeContext, ClassDefContext, SemanticAnalyzerPluginInterface
 from mypy.state import state
 from mypy.subtypes import is_subtype, is_equivalent
@@ -34,8 +35,24 @@ GRAPHENE_SCALAR_NAME = 'graphene.types.scalars.Scalar'
 GRAPHENE_UNMOUNTED_TYPE_NAME = 'graphene.types.unmountedtype.UnmountedType'
 GRAPHENE_STRUCTURE_NAME = 'graphene.types.structures.Structure'
 GRAPHENE_INTERFACE_NAME = 'graphene.types.interface.Interface'
+GRAPHENE_MOUNTED_TYPE_NAME = 'graphene.types.mountedtype.MountedType'
 
 NOOP_ATTR_NAME = '__graphene_plugin_noop__'
+# Name of the method the plugin generates on every `ObjectType`/`Interface` child class whose fields it knows. Its
+# parameters are the fields, so the information survives in mypy's cache (unlike the class bodies' ASTs).
+FIELDS_ATTR_NAME = '__graphene_fields__'
+
+# The graphene classes (and `object`/`Generic`) that add no fields of their own. Any other class from graphene (e.g.
+# `relay.Connection`, which adds `edges` and `page_info` when it is sub-classed) may add fields that the plugin can't
+# see.
+FIELDLESS_BASE_NAMES = (
+    'builtins.object',
+    'typing.Generic',
+    'graphene.types.objecttype.ObjectType',
+    'graphene.types.interface.Interface',
+    'graphene.types.base.BaseType',
+    'graphene.utils.subclass_with_meta.SubclassWithMeta',
+)
 
 
 def _type_is_a(type_info: TypeInfo, other_fullname: Union[str, Tuple[str, ...]]) -> bool:
@@ -331,6 +348,18 @@ def _get_python_type_from_graphene_field_instantiation(
     )
 
 
+def _get_field_type_argument(call_expr: CallExpr) -> Optional[Expression]:
+    """
+    Given a `Field()`/`InputField()` call, return the expression of the graphene type it wraps. This is either the
+    first positional argument or passed as `type_=`.
+    """
+
+    if call_expr.args and not call_expr.arg_names[0]:
+        return call_expr.args[0]
+
+    return _get_argument_value_expression(call_expr, 'type_')
+
+
 def _get_field_attribute_type(semanal: SemanticAnalyzerPluginInterface, statement: Statement) -> Optional[Type]:
     """
     Given some `ClassDef` statement, return the type that the attribute has on *instances* at runtime if the statement
@@ -356,11 +385,7 @@ def _get_field_attribute_type(semanal: SemanticAnalyzerPluginInterface, statemen
     if not isinstance(callee_node, TypeInfo) or not _type_is_a(callee_node, field_names):
         return None
 
-    # The graphene type is either the first positional argument or passed as `type_=`
-    if call_expr.args and not call_expr.arg_names[0]:
-        graphene_type: Optional[Expression] = call_expr.args[0]
-    else:
-        graphene_type = _get_argument_value_expression(call_expr, 'type_')
+    graphene_type = _get_field_type_argument(call_expr)
     if graphene_type is None:
         return None
 
@@ -727,6 +752,344 @@ class InterfaceInfo(BaseObjectInfo):
         )
 
 
+@dataclass
+class ConstructorFields:
+    """
+    The fields that graphene accepts as arguments when an `ObjectType` is instantiated:
+
+    * fields: field name to the type of its argument, in the order the fields are accepted positionally
+    * ordered: whether that order is known for sure. If it isn't, the fields are only accepted as keyword arguments.
+    """
+
+    fields: Dict[str, Type] = field(default_factory=dict)
+    ordered: bool = True
+
+    def update(self, other: 'ConstructorFields') -> None:
+        # Like in graphene, a field that is already known keeps its position
+        self.fields.update(other.fields)
+        self.ordered = self.ordered and other.ordered
+
+
+def _involves_graphene_object(argument: Expression) -> bool:
+    """
+    Given the first argument of a `Field()`, return whether it is (or wraps, via `List()`/`NonNull()`) an
+    `ObjectType`/`Interface`. E.g. `Foo`, `List(NonNull(Foo))` => `True`, `List(String)` => `False`
+    """
+
+    if isinstance(argument, RefExpr):
+        return isinstance(argument.node, TypeInfo) and _type_is_a(
+            argument.node, (GRAPHENE_OBJECTTYPE_NAME, GRAPHENE_INTERFACE_NAME)
+        )
+
+    if (
+        isinstance(argument, CallExpr)
+        and isinstance(argument.callee, RefExpr)
+        and argument.callee.fullname in (GRAPHENE_LIST_NAME, GRAPHENE_NONNULL_NAME)
+        and argument.args
+    ):
+        return _involves_graphene_object(argument.args[0])
+
+    return False
+
+
+def _get_called_class(call_expr: CallExpr) -> Optional[TypeInfo]:
+    """
+    Given a call, return the class of the thing it creates: the class that is being instantiated, or the one a
+    function is annotated to return. Returns `None` if that can't be told.
+    """
+
+    callee = call_expr.callee
+    if not isinstance(callee, RefExpr):
+        return None
+
+    node = callee.node
+    if isinstance(node, TypeAlias):
+        target = get_proper_type(node.target)
+        return target.type if isinstance(target, Instance) else None
+
+    if isinstance(node, Decorator):
+        node = node.func
+
+    if isinstance(node, FuncDef):
+        ret_type = get_proper_type(node.type.ret_type) if isinstance(node.type, CallableType) else None
+        return ret_type.type if isinstance(ret_type, Instance) else None
+
+    return node if isinstance(node, TypeInfo) else None
+
+
+def _widen_floats(semanal: SemanticAnalyzerPluginInterface, type_: Type) -> Type:
+    """
+    Replace every `float` in a type with `Union[float, Decimal]`. Graphene's `Float` converts whatever it is given with
+    `float()`, so the values that are passed to the constructor of an `ObjectType` may well be `Decimal`s.
+    """
+
+    decimal = semanal.lookup_fully_qualified_or_none('decimal.Decimal')
+    if decimal is None or not isinstance(decimal.node, TypeInfo):
+        return type_
+
+    decimal_type = Instance(decimal.node, [])
+
+    def widen(current: Type) -> Type:
+        proper = get_proper_type(current)
+        if isinstance(proper, UnionType):
+            return UnionType([widen(item) for item in proper.items])
+
+        if isinstance(proper, Instance):
+            if proper.type.fullname == 'builtins.float':
+                return UnionType([proper, decimal_type])
+
+            return proper.copy_modified(args=[widen(arg) for arg in proper.args])
+
+        return current
+
+    return widen(type_)
+
+
+def _own_constructor_fields(
+    semanal: SemanticAnalyzerPluginInterface, classdef: ClassDef
+) -> Optional[Dict[str, Type]]:
+    """
+    Return the fields that are declared in the body of a class, and the type of the constructor argument for each, or
+    `None` if there may be fields that can't be told apart from other statements. Graphene turns every attribute that
+    is a graphene field/type (e.g. `Field(Int)`, `Int()`, `List(String)`) into a field, whatever it is called. E.g.:
+
+    * `count = Field(Int)` => `count: Union[builtins.int, None]`
+    * `count = Field(Int, required=True)` => `count: builtins.int`
+    * `thing = Field(Thing)` => `thing: Any` (it could be the `Thing` or whatever `Thing`'s fields resolve from)
+    * `name = String()` => `name: Any`
+    * `name = some_function()` => unknown, as it could return a field
+    """
+
+    fields: Dict[str, Type] = {}
+
+    for statement in classdef.defs.body:
+        if not isinstance(statement, AssignmentStmt) or len(statement.lvalues) != 1:
+            continue
+
+        lvalue = statement.lvalues[0]
+        call_expr = statement.rvalue
+        if not isinstance(lvalue, NameExpr) or not isinstance(call_expr, CallExpr):
+            continue
+
+        called_class = _get_called_class(call_expr)
+        if called_class is None:
+            return None
+
+        if not _type_is_a(called_class, (GRAPHENE_MOUNTED_TYPE_NAME, GRAPHENE_UNMOUNTED_TYPE_NAME)):
+            continue
+
+        type_: Optional[Type] = None
+        type_argument = _get_field_type_argument(call_expr)
+        if (
+            _type_is_a(called_class, GRAPHENE_FIELD_NAME)
+            and type_argument
+            and not _involves_graphene_object(type_argument)
+        ):
+            attribute_type = _get_field_attribute_type(semanal, statement)
+            type_ = attribute_type and _widen_floats(semanal, attribute_type)
+
+        # Not `TypeOfAny.unannotated`, as that makes mypy complain that the generated constructor isn't annotated
+        fields[lvalue.name] = type_ or AnyType(TypeOfAny.explicit)
+
+    return fields
+
+
+def _meta_interfaces(meta_def: ClassDef) -> Optional[List[TypeInfo]]:
+    """
+    Given a `Meta` class definition, return the interfaces it declares, or `None` if that can't be told (because they
+    are inherited or declared in some way other than a tuple of classes).
+    """
+
+    declaration: Optional[AssignmentStmt] = None
+    for statement in meta_def.defs.body:
+        if isinstance(statement, AssignmentStmt) and any(
+            isinstance(lvalue, NameExpr) and lvalue.name == 'interfaces' for lvalue in statement.lvalues
+        ):
+            declaration = statement
+
+    if declaration is None:
+        # Without a base class there is nothing to inherit `interfaces` from
+        has_bases = any(not (isinstance(base, RefExpr) and base.fullname == 'builtins.object')
+                        for base in meta_def.base_type_exprs)
+        return None if has_bases else []
+
+    if not isinstance(declaration.rvalue, (TupleExpr, ListExpr)):
+        return None
+
+    interfaces: List[TypeInfo] = []
+    for item in declaration.rvalue.items:
+        if not isinstance(item, RefExpr) or not isinstance(item.node, TypeInfo):
+            return None
+
+        interfaces.append(item.node)
+
+    return interfaces
+
+
+def _declared_interfaces(info: TypeInfo) -> Optional[List[TypeInfo]]:
+    """
+    Return the interfaces that are declared in the `Meta` class that applies to a class (its own or the nearest one
+    that it inherits), or `None` if that can't be told.
+    """
+
+    for class_info in info.mro:
+        if class_info.fullname.startswith('graphene.') or not class_info.defn.defs.body:
+            # Either graphene's own base classes, which don't declare interfaces, or a class loaded from the cache. The
+            # latter has no body to look in, but its fields (including those of its interfaces) are known another way.
+            break
+
+        for statement in class_info.defn.defs.body:
+            if isinstance(statement, AssignmentStmt) and any(
+                isinstance(lvalue, NameExpr) and lvalue.name == 'Meta' for lvalue in statement.lvalues
+            ):
+                return None
+
+            if isinstance(statement, ClassDef) and statement.name == 'Meta':
+                return _meta_interfaces(statement)
+
+    return []
+
+
+def _constructor_fields_from_generated_method(info: TypeInfo) -> Optional[ConstructorFields]:
+    """
+    Return the fields of a class from the method that the plugin generated on it (see `FIELDS_ATTR_NAME`), or `None`
+    if it has none.
+    """
+
+    symbol = info.names.get(FIELDS_ATTR_NAME)
+    if symbol is None or not isinstance(symbol.node, FuncDef) or not isinstance(symbol.node.type, CallableType):
+        return None
+
+    signature = symbol.node.type
+    result = ConstructorFields(ordered=all(kind == ARG_OPT for kind in signature.arg_kinds[1:]))
+    for name, type_ in zip(signature.arg_names[1:], signature.arg_types[1:]):
+        assert name
+        result.fields[name] = type_
+
+    return result
+
+
+def _has_mounted_attributes(info: TypeInfo) -> bool:
+    """
+    Return whether a class has some attribute that is a graphene field/type, e.g. `count = Field(Int)`. This is used
+    for classes that can't be looked into because they are loaded from the cache.
+    """
+
+    for symbol in info.names.values():
+        if isinstance(symbol.node, Var) and symbol.node.type is not None:
+            attribute_type = get_proper_type(symbol.node.type)
+            if isinstance(attribute_type, Instance) and _type_is_a(
+                attribute_type.type, (GRAPHENE_MOUNTED_TYPE_NAME, GRAPHENE_UNMOUNTED_TYPE_NAME)
+            ):
+                return True
+
+    return False
+
+
+def _declared_constructor_fields(
+    semanal: SemanticAnalyzerPluginInterface, info: TypeInfo
+) -> Optional[ConstructorFields]:
+    """
+    Return the fields that a class adds to the ones of its base classes, or `None` if that can't be told.
+    """
+
+    if info.fullname in FIELDLESS_BASE_NAMES:
+        return ConstructorFields()
+
+    if info.fullname.startswith('graphene.'):
+        # Graphene adds fields to the classes that inherit from some of its classes (e.g. `relay.Connection`)
+        return None
+
+    modules = getattr(semanal, 'modules', {})
+    if info.module_name in modules and modules[info.module_name].is_stub:
+        # Classes from stubs (e.g. `graphene_django`'s) can have fields that aren't visible in the stub
+        return None
+
+    if info.defn.defs.body:
+        own_fields = _own_constructor_fields(semanal, info.defn)
+        return None if own_fields is None else ConstructorFields(own_fields)
+
+    # This class is loaded from the cache, so it has no body to look into
+    cached_fields = _constructor_fields_from_generated_method(info)
+    if cached_fields is not None:
+        return cached_fields
+
+    return None if _has_mounted_attributes(info) else ConstructorFields()
+
+
+def _constructor_fields(semanal: SemanticAnalyzerPluginInterface, info: TypeInfo) -> Optional[ConstructorFields]:
+    """
+    Return all the fields of an `ObjectType`/`Interface` child class, in the order graphene collects them (the fields
+    of its interfaces, then the ones declared by each of its base classes, starting with the most distant one), or
+    `None` if they can't be told (e.g. because some are added dynamically).
+    """
+
+    interfaces = _declared_interfaces(info)
+    if interfaces is None:
+        return None
+
+    result = ConstructorFields()
+
+    for interface in interfaces:
+        interface_fields = _constructor_fields(semanal, interface)
+        if interface_fields is None:
+            return None
+
+        result.update(interface_fields)
+
+    for base in reversed(info.mro):
+        base_fields = _declared_constructor_fields(semanal, base)
+        if base_fields is None:
+            return None
+
+        result.update(base_fields)
+
+    return result
+
+
+def _has_custom_constructor(info: TypeInfo) -> bool:
+    """
+    Return whether a class (or one of its bases) defines its own `__init__`
+    """
+
+    for class_info in info.mro:
+        if class_info.fullname.startswith(('graphene.', 'builtins.')):
+            continue
+
+        symbol = class_info.names.get('__init__')
+        if symbol is not None and not symbol.plugin_generated:
+            return True
+
+    return False
+
+
+def _add_constructor_methods(semanal: SemanticAnalyzerPluginInterface, classdef: ClassDef) -> None:
+    """
+    Graphene lets `ObjectType`s be instantiated with their fields as arguments. If we know what the fields are, make
+    mypy check that. Otherwise the constructor stays the one from the stubs, which accepts anything.
+    """
+
+    fields = _constructor_fields(semanal, classdef.info)
+    if fields is None:
+        return
+
+    _add_fields_method(semanal, classdef, FIELDS_ATTR_NAME, fields)
+    if _type_is_a(classdef.info, GRAPHENE_OBJECTTYPE_NAME) and not _has_custom_constructor(classdef.info):
+        _add_fields_method(semanal, classdef, '__init__', fields)
+
+
+def _add_fields_method(
+    semanal: SemanticAnalyzerPluginInterface, classdef: ClassDef, name: str, fields: ConstructorFields
+) -> None:
+    """
+    Add a method named `name` to the class, which takes each of the fields as an optional argument.
+    """
+
+    kind = ARG_OPT if fields.ordered else ARG_NAMED_OPT
+    arguments = [Argument(Var(field_name, type_), type_, None, kind) for field_name, type_ in fields.fields.items()]
+    add_method_to_class(semanal, classdef, name, arguments, NoneType())
+
+
 class GraphenePlugin(Plugin):
     def __init__(self, options: Options) -> None:
         super().__init__(options)
@@ -767,6 +1130,8 @@ class GraphenePlugin(Plugin):
             elif _type_is_a(ctx.cls.info, GRAPHENE_INTERFACE_NAME):
                 self._graphene_objects[ctx.cls.info.fullname] = InterfaceInfo.for_classdef(ctx.api, ctx.cls)
 
+            _add_constructor_methods(ctx.api, ctx.cls)
+
             # Here is the fun hack. We want to type-check our `ObjectType`s at type-checking time, but
             # the `get_base_class_hook` only runs at semantic analysis time and as of now there is no
             # classdef hook that runs at type-checking time. To work around this, we do two things:
@@ -792,11 +1157,32 @@ class GraphenePlugin(Plugin):
 
             self._collect_field_attribute_types(ctx.api, ctx.cls)
 
+        def add_constructor_to_indirect_subclass(ctx: ClassDefContext) -> None:
+            """
+            `get_base_class_hook` is only invoked for the direct bases of a class, so this is used for the classes that
+            inherit from some other `ObjectType`/`Interface` child class. They would otherwise keep the constructor
+            that was generated for that class, which doesn't know about their own fields.
+            """
+
+            if not ctx.api.final_iteration:
+                ctx.api.defer()
+                return
+
+            _add_constructor_methods(ctx.api, ctx.cls)
+
         if fullname in (GRAPHENE_OBJECTTYPE_NAME, GRAPHENE_INTERFACE_NAME):
             return collect_graphene_subclass
 
         if fullname == GRAPHENE_INPUTOBJECTTYPE_NAME:
             return collect_input_object_type_subclass
+
+        symbol = self.lookup_fully_qualified(fullname)
+        if (
+            symbol is not None
+            and isinstance(symbol.node, TypeInfo)
+            and _type_is_a(symbol.node, (GRAPHENE_OBJECTTYPE_NAME, GRAPHENE_INTERFACE_NAME))
+        ):
+            return add_constructor_to_indirect_subclass
 
         return None
 
