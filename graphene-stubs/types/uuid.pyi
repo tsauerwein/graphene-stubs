@@ -1,5 +1,5 @@
 from .scalars import Scalar as Scalar
-from typing import Any
+from typing import Any, Optional
 
 
 class UUID(Scalar):
@@ -8,7 +8,7 @@ class UUID(Scalar):
         ...
 
     @staticmethod
-    def parse_literal(node: Any) -> Any:
+    def parse_literal(node: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
     @staticmethod

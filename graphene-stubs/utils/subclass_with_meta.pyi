@@ -1,8 +1,10 @@
-from ..pyutils.init_subclass import InitSubclassMeta as InitSubclassMeta
 from .props import props as props
-from typing import Any
+from typing import Any, Optional
 
-class SubclassWithMeta_Meta(InitSubclassMeta): ...
+class SubclassWithMeta_Meta(type):
+    _meta: Any
+    def __str__(cls) -> str: ...
+    def __repr__(cls) -> str: ...
 
 class SubclassWithMeta(metaclass=SubclassWithMeta_Meta):
     def __init_subclass__(cls, **meta_options: Any) -> None: ...

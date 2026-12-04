@@ -34,7 +34,20 @@ class Int(Scalar):
     parse_value = coerce_int
 
     @staticmethod
-    def parse_literal(ast: Any) -> Any:
+    def parse_literal(ast: Any, _variables: Optional[Any] = ...) -> Any:
+        ...
+
+
+class BigInt(Scalar):
+    @staticmethod
+    def coerce_int(value: Any) -> int:
+        ...
+
+    serialize = coerce_int
+    parse_value = coerce_int
+
+    @staticmethod
+    def parse_literal(ast: Any, _variables: Optional[Any] = ...) -> int:
         ...
 
 
@@ -47,7 +60,7 @@ class Float(Scalar):
     parse_value = coerce_float
 
     @staticmethod
-    def parse_literal(ast: Any) -> Any:
+    def parse_literal(ast: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
 
@@ -60,7 +73,7 @@ class String(Scalar):
     parse_value = coerce_string
 
     @staticmethod
-    def parse_literal(ast: Any) -> Any:
+    def parse_literal(ast: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
 
@@ -69,7 +82,7 @@ class Boolean(Scalar):
     parse_value = bool
 
     @staticmethod
-    def parse_literal(ast: Any) -> Any:
+    def parse_literal(ast: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
 
@@ -78,5 +91,5 @@ class ID(Scalar):
     parse_value = str
 
     @staticmethod
-    def parse_literal(ast: Any) -> Any:
+    def parse_literal(ast: Any, _variables: Optional[Any] = ...) -> Any:
         ...

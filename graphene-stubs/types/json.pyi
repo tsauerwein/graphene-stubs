@@ -1,5 +1,5 @@
 from .scalars import Scalar as Scalar
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 
 class JSONString(Scalar):
@@ -8,7 +8,7 @@ class JSONString(Scalar):
         ...
 
     @staticmethod
-    def parse_literal(node: Any) -> Any:
+    def parse_literal(node: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
     @staticmethod

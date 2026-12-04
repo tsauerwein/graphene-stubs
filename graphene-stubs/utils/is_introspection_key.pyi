@@ -1,0 +1,3 @@
+from typing import Any
+
+def is_introspection_key(key: Any) -> bool: ...

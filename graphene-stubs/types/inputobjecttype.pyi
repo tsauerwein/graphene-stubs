@@ -7,6 +7,10 @@ from typing import Any, Dict, Optional
 MYPY: bool
 
 
+def set_input_object_type_default_value(default_value: Any) -> Any:
+    ...
+
+
 class InputObjectTypeOptions(BaseOptions):
     fields: Dict[str, InputField] = ...
     container: InputObjectTypeContainer = ...

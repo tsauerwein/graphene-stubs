@@ -1,4 +1,4 @@
-from .base import BaseOptions as BaseOptions, BaseType as BaseType
+from .base import BaseOptions as BaseOptions, BaseType as BaseType, BaseTypeMeta as BaseTypeMeta
 from .field import Field as Field
 from .interface import Interface as Interface
 from .utils import yank_fields_from_attrs as yank_fields_from_attrs
@@ -6,6 +6,11 @@ from typing import Any, Dict, Iterable, Optional, Type, TypeVar, Generic
 
 
 RT = TypeVar('RT')
+
+
+class ObjectTypeMeta(BaseTypeMeta):
+    def __new__(cls, name_: Any, bases: Any, namespace: Any, **options: Any) -> Any:
+        ...
 
 
 class ObjectTypeOptions(BaseOptions):

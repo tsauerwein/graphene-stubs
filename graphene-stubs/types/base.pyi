@@ -1,4 +1,4 @@
-from ..utils.subclass_with_meta import SubclassWithMeta as SubclassWithMeta
+from ..utils.subclass_with_meta import SubclassWithMeta as SubclassWithMeta, SubclassWithMeta_Meta as SubclassWithMeta_Meta
 from ..utils.trim_docstring import trim_docstring as trim_docstring
 from typing import Any, Optional
 
@@ -16,6 +16,9 @@ class BaseOptions:
 
     def __setattr__(self, name: Any, value: Any) -> None:
         ...
+
+
+BaseTypeMeta = SubclassWithMeta_Meta
 
 
 class BaseType(SubclassWithMeta):

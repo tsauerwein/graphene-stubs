@@ -8,12 +8,14 @@ from typing import Any, Optional
 class Argument(MountedType):
     name: Any = ...
     default_value: Any = ...
+    deprecation_reason: Any = ...
     description: Any = ...
 
     def __init__(
         self,
-        type: Any,
+        type_: Any,
         default_value: Optional[Any] = ...,
+        deprecation_reason: Optional[Any] = ...,
         description: Optional[Any] = ...,
         name: Optional[Any] = ...,
         required: bool = ...,

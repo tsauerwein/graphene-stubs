@@ -12,7 +12,7 @@ class InputField(MountedType):
 
     def __init__(
         self,
-        type: Any,
+        type_: Any,
         name: Optional[Any] = ...,
         default_value: Optional[Any] = ...,
         deprecation_reason: Optional[Any] = ...,

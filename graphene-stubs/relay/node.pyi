@@ -1,10 +1,11 @@
 from ..types import Field as Field, ID as ID, Interface as Interface, ObjectType as ObjectType
 from ..types.interface import InterfaceOptions as InterfaceOptions
 from ..types.utils import get_type as get_type
-from typing import Any, Optional
+from .id_type import BaseGlobalIDType as BaseGlobalIDType, DefaultGlobalIDType as DefaultGlobalIDType
+from typing import Any, Optional, Type
 
 
-def is_node(objecttype: Any) -> Any:
+def is_node(objecttype: Any) -> bool:
     ...
 
 
@@ -17,6 +18,7 @@ class GlobalID(Field):
         node: Optional[Any] = ...,
         parent_type: Optional[Any] = ...,
         required: bool = ...,
+        global_id_type: Type[BaseGlobalIDType] = ...,
         *args: Any,
         **kwargs: Any
     ) -> None:
@@ -28,7 +30,7 @@ class GlobalID(Field):
     ) -> Any:
         ...
 
-    def get_resolver(self, parent_resolver: Any) -> Any:
+    def wrap_resolve(self, parent_resolver: Any) -> Any:
         ...
 
 
@@ -36,17 +38,10 @@ class NodeField(Field):
     node_type: Any = ...
     field_type: Any = ...
 
-    def __init__(
-        self,
-        node: Any,
-        type: bool = ...,
-        deprecation_reason: Optional[Any] = ...,
-        name: Optional[Any] = ...,
-        **kwargs: Any
-    ) -> None:
+    def __init__(self, node: Any, type_: Any = ..., **kwargs: Any) -> None:
         ...
 
-    def get_resolver(self, parent_resolver: Any) -> Any:
+    def wrap_resolve(self, parent_resolver: Any) -> Any:
         ...
 
 
@@ -55,7 +50,13 @@ class AbstractNode(Interface):
         abstract: bool = ...
 
     @classmethod
-    def __init_subclass_with_meta__(cls, **options: Any) -> None:  # type: ignore[override]
+    def __init_subclass_with_meta__(  # type: ignore[override]
+        cls, global_id_type: Type[BaseGlobalIDType] = ..., **options: Any
+    ) -> None:
+        ...
+
+    @classmethod
+    def resolve_global_id(cls, info: Any, global_id: Any) -> Any:
         ...
 
 
@@ -73,9 +74,5 @@ class Node(AbstractNode):
         ...
 
     @classmethod
-    def from_global_id(cls, global_id: Any) -> Any:
-        ...
-
-    @classmethod
-    def to_global_id(cls, type: Any, id: Any) -> Any:
+    def to_global_id(cls, type_: Any, id: Any) -> Any:
         ...

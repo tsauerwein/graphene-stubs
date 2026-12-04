@@ -14,3 +14,7 @@ def yank_fields_from_attrs(attrs: Any, _as: Optional[Any] = ..., sort: bool = ..
 
 def get_type(_type: Any) -> Any:
     ...
+
+
+def get_underlying_type(_type: Any) -> Any:
+    ...

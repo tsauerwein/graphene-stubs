@@ -1,5 +1,5 @@
 from .scalars import Scalar as Scalar
-from typing import Any
+from typing import Any, Optional
 
 
 class Decimal(Scalar):
@@ -8,7 +8,7 @@ class Decimal(Scalar):
         ...
 
     @classmethod
-    def parse_literal(cls, node: Any) -> Any:
+    def parse_literal(cls, node: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
     @staticmethod

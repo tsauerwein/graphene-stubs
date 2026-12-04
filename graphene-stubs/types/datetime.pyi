@@ -1,6 +1,6 @@
 from datetime import datetime, date, time
 from .scalars import Scalar as Scalar
-from typing import Any
+from typing import Any, Optional
 
 
 class Date(Scalar):
@@ -9,7 +9,7 @@ class Date(Scalar):
         ...
 
     @classmethod
-    def parse_literal(cls, node: Any) -> Any:
+    def parse_literal(cls, node: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
     @staticmethod
@@ -23,7 +23,7 @@ class DateTime(Scalar):
         ...
 
     @classmethod
-    def parse_literal(cls, node: Any) -> Any:
+    def parse_literal(cls, node: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
     @staticmethod
@@ -37,7 +37,7 @@ class Time(Scalar):
         ...
 
     @classmethod
-    def parse_literal(cls, node: Any) -> Any:
+    def parse_literal(cls, node: Any, _variables: Optional[Any] = ...) -> Any:
         ...
 
     @classmethod

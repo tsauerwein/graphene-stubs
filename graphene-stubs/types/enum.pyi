@@ -11,6 +11,10 @@ def eq_enum(self: Any, other: Any) -> Any:
     ...
 
 
+def hash_enum(self: Any) -> Any:
+    ...
+
+
 EnumType: Any
 
 
@@ -20,7 +24,7 @@ class EnumOptions(BaseOptions):
 
 
 class EnumMeta(SubclassWithMeta_Meta):
-    def __new__(cls, name: Any, bases: Any, classdict: Any, **options: Any) -> Any:
+    def __new__(cls, name_: Any, bases: Any, classdict: Any, **options: Any) -> Any:
         ...
 
     def get(cls, value: Any) -> Any:
@@ -35,9 +39,13 @@ class EnumMeta(SubclassWithMeta_Meta):
     def __call__(cls, *args: Any, **kwargs: Any) -> Any:
         ...
 
+    def __iter__(cls) -> Any:
+        ...
+
     def from_enum(
         cls,
         enum: Any,
+        name: Optional[Any] = ...,
         description: Optional[Any] = ...,
         deprecation_reason: Optional[Any] = ...,
     ) -> Any:

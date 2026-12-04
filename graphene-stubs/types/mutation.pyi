@@ -24,6 +24,7 @@ class Mutation(ObjectType):
         output: Optional[Any] = ...,
         arguments: Optional[Any] = ...,
         _meta: Optional[Any] = ...,
+        interfaces: Any = ...,
         **options: Any
     ) -> None:
         ...

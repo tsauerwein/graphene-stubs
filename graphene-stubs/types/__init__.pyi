@@ -1,5 +1,5 @@
-from .abstracttype import AbstractType as AbstractType
 from .argument import Argument as Argument
+from .base64 import Base64 as Base64
 from .context import Context as Context
 from .datetime import Date as Date, DateTime as DateTime, Time as Time
 from .decimal import Decimal as Decimal
@@ -12,9 +12,11 @@ from .interface import Interface as Interface
 from .json import JSONString as JSONString
 from .mutation import Mutation as Mutation
 from .objecttype import ObjectType as ObjectType
-from .scalars import Boolean as Boolean, Float as Float, ID as ID, Int as Int, Scalar as Scalar, String as String
+from .scalars import BigInt as BigInt, Boolean as Boolean, Float as Float, ID as ID, Int as Int, Scalar as Scalar, String as String
 from .schema import Schema as Schema
 from .structures import List as List, NonNull as NonNull
 from .union import Union as Union
 from .uuid import UUID as UUID
-from graphql import ResolveInfo as ResolveInfo
+from graphql import GraphQLResolveInfo
+
+ResolveInfo = GraphQLResolveInfo

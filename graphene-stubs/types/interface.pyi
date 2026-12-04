@@ -14,7 +14,7 @@ class InterfaceOptions(BaseOptions):
 
 class Interface(Generic[RT], BaseType):
     @classmethod
-    def __init_subclass_with_meta__(cls, _meta: Optional[Any] = ..., **options: Any) -> None:  # type: ignore[override]
+    def __init_subclass_with_meta__(cls, _meta: Optional[Any] = ..., interfaces: Any = ..., **options: Any) -> None:  # type: ignore[override]
         ...
 
     @classmethod

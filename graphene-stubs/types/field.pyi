@@ -22,7 +22,7 @@ class Field(MountedType):
 
     def __init__(
         self,
-        type: Any,
+        type_: Any,
         args: Optional[Any] = ...,
         resolver: Optional[Any] = ...,
         source: Optional[Any] = ...,
@@ -40,5 +40,8 @@ class Field(MountedType):
     def type(self) -> Any:
         ...
 
-    def get_resolver(self, parent_resolver: Any) -> Any:
+    def wrap_resolve(self, parent_resolver: Any) -> Any:
+        ...
+
+    def wrap_subscribe(self, parent_subscribe: Any) -> Any:
         ...

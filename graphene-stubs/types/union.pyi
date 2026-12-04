@@ -12,7 +12,7 @@ class UnionOptions(BaseOptions):
 
 class Union(UnmountedType, BaseType):
     @classmethod
-    def __init_subclass_with_meta__(cls, types: Optional[Any] = ..., **options: Any) -> None:  # type: ignore[override]
+    def __init_subclass_with_meta__(cls, types: Optional[Any] = ..., _meta: Optional[Any] = ..., **options: Any) -> None:  # type: ignore[override]
         ...
 
     @classmethod

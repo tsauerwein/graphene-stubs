@@ -26,7 +26,8 @@ class GrapheneScalarType(GrapheneGraphQLType, GraphQLScalarType):
 
 
 class GrapheneEnumType(GrapheneGraphQLType, GraphQLEnumType):
-    ...
+    def serialize(self, value: Any) -> Any:
+        ...
 
 
 class GrapheneInputObjectType(GrapheneGraphQLType, GraphQLInputObjectType):
