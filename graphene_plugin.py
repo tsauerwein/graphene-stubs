@@ -1175,6 +1175,19 @@ def _add_fields_method(
     add_method_to_class(semanal, classdef, name, arguments, NoneType())
 
 
+def _allow_overriding_base_class_attributes(info: TypeInfo, lvalue: NameExpr) -> None:
+    """
+    Graphene replaces a field declaration with a plain value on instances of the class, which shadows whatever the
+    base classes have under that name. E.g. an `InputObjectType` is a `dict`, but graphene sets its fields as instance
+    attributes, so a field called `values` is valid and `input.values` is the field's value, not `dict.values`. mypy
+    would reject the declaration because the field's type isn't compatible with the base class's attribute, so tell
+    it not to compare them.
+    """
+
+    if isinstance(lvalue.node, Var) and any(lvalue.name in base.names for base in info.mro[1:]):
+        lvalue.node.allow_incompatible_override = True
+
+
 class GraphenePlugin(Plugin):
     def __init__(self, options: Options) -> None:
         super().__init__(options)
@@ -1188,7 +1201,9 @@ class GraphenePlugin(Plugin):
             attribute_type = _get_field_attribute_type(semanal, statement)
             if attribute_type is not None:
                 assert isinstance(statement, AssignmentStmt) and isinstance(statement.lvalues[0], NameExpr)
-                self._field_attribute_types[f'{classdef.info.fullname}.{statement.lvalues[0].name}'] = attribute_type
+                lvalue = statement.lvalues[0]
+                self._field_attribute_types[f'{classdef.info.fullname}.{lvalue.name}'] = attribute_type
+                _allow_overriding_base_class_attributes(classdef.info, lvalue)
 
     def get_base_class_hook(self, fullname: str) -> Optional[Callable[[ClassDefContext], None]]:
         def collect_graphene_subclass(ctx: ClassDefContext) -> None:
@@ -1268,6 +1283,13 @@ class GraphenePlugin(Plugin):
             and _type_is_a(symbol.node, (GRAPHENE_OBJECTTYPE_NAME, GRAPHENE_INTERFACE_NAME))
         ):
             return add_constructor_to_indirect_subclass
+
+        if (
+            symbol is not None
+            and isinstance(symbol.node, TypeInfo)
+            and _type_is_a(symbol.node, GRAPHENE_INPUTOBJECTTYPE_NAME)
+        ):
+            return collect_input_object_type_subclass
 
         return None
 

@@ -2557,3 +2557,90 @@ def f(data: Data) -> str:
 
 [out]
 Success: no issues found in 1 source file
+
+
+[case test_input_fields_named_like_dict_methods_are_allowed]
+import graphene
+
+class Characteristic(graphene.InputObjectType):
+    values = graphene.InputField(graphene.List(graphene.String))
+    keys = graphene.InputField(graphene.String)
+    items = graphene.InputField(graphene.Int, required=True)
+    name = graphene.InputField(graphene.String)
+
+def f(i: Characteristic) -> None:
+    reveal_type(i.values)
+    reveal_type(i.keys)
+    reveal_type(i.items)
+    reveal_type(i.name)
+    reveal_type(i["name"])
+
+[out]
+main:10: note: Revealed type is "typing.Sequence[str | None] | None"
+main:11: note: Revealed type is "str | None"
+main:12: note: Revealed type is "int"
+main:13: note: Revealed type is "str | None"
+main:14: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_input_fields_named_like_dict_methods_are_allowed_in_indirect_subclasses]
+import graphene
+
+class Base(graphene.InputObjectType):
+    name = graphene.InputField(graphene.String)
+
+class Child(Base):
+    values = graphene.InputField(graphene.List(graphene.String), required=True)
+    keys = graphene.InputField(graphene.Int)
+
+def f(i: Child) -> None:
+    reveal_type(i.values)
+    reveal_type(i.keys)
+    reveal_type(i.name)
+
+[out]
+main:11: note: Revealed type is "typing.Sequence[str | None]"
+main:12: note: Revealed type is "int | None"
+main:13: note: Revealed type is "str | None"
+Success: no issues found in 1 source file
+
+
+[case test_input_object_type_without_clashing_fields_is_still_a_precise_dict]
+import graphene
+
+class Plain(graphene.InputObjectType):
+    name = graphene.InputField(graphene.String)
+
+def f(p: Plain) -> None:
+    reveal_type(p.items())
+    reveal_type(p.keys())
+    reveal_type(p.values())
+    reveal_type(p.get("name"))
+    reveal_type(len(p))
+    reveal_type("name" in p)
+    for key, value in p.items():
+        reveal_type(key)
+        reveal_type(value)
+
+[out]
+main:7: note: Revealed type is "_collections_abc.dict_items[str, Any]"
+main:8: note: Revealed type is "_collections_abc.dict_keys[str, Any]"
+main:9: note: Revealed type is "_collections_abc.dict_values[str, Any]"
+main:10: note: Revealed type is "Any | None"
+main:11: note: Revealed type is "int"
+main:12: note: Revealed type is "bool"
+main:14: note: Revealed type is "str"
+main:15: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_non_field_attribute_named_like_a_dict_method_is_still_checked]
+import graphene
+
+class Plain(graphene.InputObjectType):
+    values = 5
+
+[out]
+main:4: error: Incompatible types in assignment (expression has type "int", base class "dict" defined the type as "Callable[[], dict_values[str, Any]]")  [assignment]
+Found 1 error in 1 file (checked 1 source file)
