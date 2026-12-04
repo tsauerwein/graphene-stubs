@@ -1592,3 +1592,81 @@ class Employee(ObjectType[PersonModel]):
 
 [out]
 Success: no issues found in 1 source file 
+
+
+[case test_field_attribute_is_any_on_instances]
+from graphene import ObjectType, Field, Int
+
+class Thing(ObjectType):
+    count = Field(Int)
+
+reveal_type(Thing.count)
+t = Thing(count=2)
+reveal_type(t.count)
+x: int = t.count
+
+[out]
+main:6: note: Revealed type is "graphene.types.field.Field"
+main:8: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_field_subclass_attribute_is_any_on_instances]
+from typing import Any
+from graphene import ObjectType, Field, Int
+
+class MyField(Field):
+    def __init__(self, type_: Any, required_permissions: int | None = None) -> None: ...
+
+class Thing(ObjectType):
+    count = MyField(Int, required_permissions=1)
+
+reveal_type(Thing.count)
+t = Thing(count=2)
+reveal_type(t.count)
+x: int = t.count
+
+[out]
+main:10: note: Revealed type is "main.MyField"
+main:12: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_field_attribute_is_any_inside_resolver_with_plugin_checks]
+from typing import Optional
+from graphene import ObjectType, Field, ResolveInfo, Int, String, Schema
+
+class Thing(ObjectType):
+    count = Field(Int)
+    name = Field(String)
+
+    def resolve_name(self, info: ResolveInfo) -> Optional[str]:
+        x: int = self.count
+        return 'hi'
+
+    @staticmethod
+    def resolve_other(_: None, __: ResolveInfo) -> Optional[str]:
+        return 'hi'
+
+Schema(query=Thing)
+
+[out]
+main:13: error: No field with name "other" defined  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_input_field_attribute_is_any_on_instances]
+from graphene import InputObjectType, InputField, Int
+
+class Thing(InputObjectType):
+    count = InputField(Int)
+
+reveal_type(Thing.count)
+t = Thing(count=2)
+reveal_type(t.count)
+x: int = t.count
+
+[out]
+main:6: note: Revealed type is "graphene.types.inputfield.InputField"
+main:8: note: Revealed type is "Any"
+Success: no issues found in 1 source file

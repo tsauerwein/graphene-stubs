@@ -3,7 +3,8 @@ from .mountedtype import MountedType as MountedType
 from .structures import NonNull as NonNull
 from .unmountedtype import UnmountedType as UnmountedType
 from .utils import get_type as get_type
-from typing import Any, Optional
+from typing import Any, Optional, overload
+from typing_extensions import Self
 
 base_type = type
 
@@ -38,6 +39,16 @@ class Field(MountedType):
 
     @property
     def type(self) -> Any:
+        ...
+
+    # Graphene replaces field declarations with plain values on instances, so class access yields the field
+    # and instance access yields something we can't know here.
+    @overload
+    def __get__(self, instance: None, owner: type) -> Self:
+        ...
+
+    @overload
+    def __get__(self, instance: object, owner: type) -> Any:
         ...
 
     def wrap_resolve(self, parent_resolver: Any) -> Any:
