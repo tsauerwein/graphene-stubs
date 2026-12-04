@@ -122,6 +122,10 @@ def _mark_undecorated_resolvers_static(classdef: ClassDef) -> None:
     Graphene calls these as plain functions (see `graphene.utils.get_unbound_function`), so their first argument is
     the parent value, not `self`. Methods wrapped in other decorators (e.g. `@rate_limit(...)`) are included.
 
+    Methods whose first argument is an unannotated `self` are left alone: there the parent value is an instance of the
+    class itself, so they are best checked as normal methods (and `self` gets its type for free). A `self` argument
+    with an explicit annotation (e.g. `self: Account`) names some other parent type, so it is still treated as static.
+
     This runs before the class body has been analyzed, so decorators are recognised by name.
     """
 
@@ -135,6 +139,11 @@ def _mark_undecorated_resolvers_static(classdef: ClassDef) -> None:
             for decorator in statement.original_decorators
         ):
             continue
+
+        if funcdef.arguments:
+            first_argument = funcdef.arguments[0]
+            if first_argument.variable.name == 'self' and first_argument.type_annotation is None:
+                continue
 
         funcdef.is_static = True
 

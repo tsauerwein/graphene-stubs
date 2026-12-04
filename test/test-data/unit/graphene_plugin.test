@@ -1670,3 +1670,102 @@ x: int = t.count
 main:6: note: Revealed type is "graphene.types.inputfield.InputField"
 main:8: note: Revealed type is "Any"
 Success: no issues found in 1 source file
+
+
+[case test_self_style_resolver_passes_with_disallow_untyped_defs]
+# flags: --disallow-untyped-defs
+from graphene import ObjectType, Field, ResolveInfo, Int, Schema
+
+class Thing(ObjectType):
+    count = Field(Int)
+
+    def resolve_count(self, info: ResolveInfo) -> int:
+        reveal_type(self)
+        return 1
+
+Schema(query=Thing)
+
+[out]
+main:8: note: Revealed type is "main.Thing"
+Success: no issues found in 1 source file
+
+
+[case test_self_style_resolver_with_wrong_argument_type_throws]
+from typing import Optional
+from graphene import ObjectType, Field, Argument, ResolveInfo, String, Schema
+
+class Thing(ObjectType):
+    field = Field(String, new_arg=Argument(String))
+
+    def resolve_field(self, info: ResolveInfo, new_arg: str) -> Optional[str]:
+        return 'hi'
+
+Schema(query=Thing)
+
+[out]
+main:7: error: Parameter "new_arg" has type str, expected type str | None  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_self_style_resolver_with_wrong_return_type_throws]
+from graphene import ObjectType, Field, ResolveInfo, String, Schema
+
+class Thing(ObjectType):
+    field = Field(String)
+
+    def resolve_field(self, info: ResolveInfo) -> int:
+        return 1
+
+Schema(query=Thing)
+
+[out]
+main:6: error: Resolver returns type int, expected type str | None  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_resolver_with_other_first_argument_name_is_still_static_with_disallow_untyped_defs]
+# flags: --disallow-untyped-defs
+from typing import Optional
+from graphene import ObjectType, Field, ResolveInfo, String, Schema
+
+class Account:
+    name: str
+
+class Thing(ObjectType):
+    field = Field(String)
+    other = Field(String)
+    third = Field(String)
+
+    def resolve_field(root: Account, info: ResolveInfo) -> Optional[str]:
+        return root.name
+
+    def resolve_other(_: None, info: ResolveInfo) -> Optional[str]:
+        return None
+
+    def resolve_third(account: Account, info: ResolveInfo) -> Optional[str]:
+        return account.name
+
+Schema(query=Thing)
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_resolver_with_annotated_self_argument_is_still_static]
+# flags: --disallow-untyped-defs
+from typing import Optional
+from graphene import ObjectType, Field, ResolveInfo, String, Schema
+
+class Account:
+    name: str
+
+class Thing(ObjectType):
+    field = Field(String)
+
+    def resolve_field(self: Account, info: ResolveInfo) -> Optional[str]:
+        return self.name
+
+Schema(query=Thing)
+
+[out]
+Success: no issues found in 1 source file
