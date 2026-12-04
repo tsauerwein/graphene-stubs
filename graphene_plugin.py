@@ -229,10 +229,9 @@ def _get_python_type_from_graphene_field_first_argument(
             type_ = _get_graphene_subclass_runtime_type(argument.node)
 
         elif is_enum:
-            # This is an `Enum` child-class, which means its value will just be a `str` at runtime
-            symbol_table_node = semanal.lookup_fully_qualified('builtins.str')
-            assert isinstance(symbol_table_node.node, TypeInfo)
-            type_ = Instance(symbol_table_node.node, [])
+            # Graphene 3 hands out members of a generated Python enum (with `.value` and `.name`), and accepts either
+            # a member or its value when returning, so the precise type can't be expressed.
+            type_ = AnyType(TypeOfAny.explicit)
 
     elif isinstance(argument, CallExpr) and isinstance(argument.callee, RefExpr) and argument.args:
         # This is something being called (e.g. `List()`/`NonNull()`)
@@ -264,16 +263,48 @@ def _get_python_type_from_graphene_field_first_argument(
                 semanal, argument.args[0], covariant=covariant, nullable=False
             )
 
-    if isinstance(type_, UnboundType):
-        type_ = semanal.anal_type(type_)
+    type_ = _analyze_unbound_types(semanal, type_)
 
     if not type_:
         return AnyType(TypeOfAny.unannotated)
 
-    if nullable:
-        return UnionType((type_, NoneType()))
+    return _with_nullability(type_, nullable=nullable)
+
+
+def _analyze_unbound_types(semanal: SemanticAnalyzerPluginInterface, type_: Optional[Type]) -> Optional[Type]:
+    """
+    Analyse `type_` if it is unbound, or a union with unbound members (e.g. a scalar's `parse_value` annotated
+    as `datetime | None`), so that no unanalysed types (printed as `X?`) leak out.
+    """
+
+    if isinstance(type_, UnboundType):
+        return semanal.anal_type(type_)
+
+    if isinstance(type_, UnionType) and any(isinstance(item, UnboundType) for item in type_.items):
+        return semanal.anal_type(type_)
 
     return type_
+
+
+def _with_nullability(type_: Type, *, nullable: bool) -> Type:
+    """
+    Make `type_` exactly nullable or non-nullable, whether or not it already includes `None`.
+    """
+
+    items = list(type_.items) if isinstance(type_, UnionType) else [type_]
+    has_none = any(isinstance(get_proper_type(item), NoneType) for item in items)
+
+    if nullable:
+        return type_ if has_none else UnionType((*items, NoneType()))
+
+    if not has_none:
+        return type_
+
+    non_none_items = [item for item in items if not isinstance(get_proper_type(item), NoneType)]
+    if not non_none_items:
+        return AnyType(TypeOfAny.unannotated)
+
+    return non_none_items[0] if len(non_none_items) == 1 else UnionType(tuple(non_none_items))
 
 
 def _get_argument_value_expression(call: CallExpr, arg_name: str) -> Optional[Expression]:

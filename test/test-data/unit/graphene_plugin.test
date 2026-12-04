@@ -154,7 +154,7 @@ Schema(query=TestQuery)
 Success: no issues found in 1 source file
 
 
-[case test_enum_with_inaccurate_annotation_throws]
+[case test_enum_argument_annotation_is_not_checked]
 from typing import Optional
 from graphene import ObjectType, Field, Argument, ResolveInfo, String, Enum, Schema
 
@@ -172,8 +172,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:11: error: Parameter "new_arg" has type main.MyEnum | None, expected type str | None  [misc]
-Found 1 error in 1 file (checked 1 source file)
+Success: no issues found in 1 source file
 
 
 [case test_unsupported_type_with_any_annotation_passes]
@@ -2468,3 +2467,93 @@ Thing(nope=1)
 main:17: error: Argument "title" to "Thing" has incompatible type "int"; expected "str | None"  [arg-type]
 main:18: error: Unexpected keyword argument "nope" for "Thing"  [call-arg]
 Found 2 errors in 1 file (checked 1 source file)
+
+
+[case test_required_custom_scalar_input_field_is_not_optional]
+import datetime
+import graphene
+
+class MidnightDate(graphene.Date):
+    @staticmethod
+    def parse_value(value: str) -> datetime.datetime | None:  # type: ignore[override]
+        return None
+
+class Terminate(graphene.InputObjectType):
+    required = graphene.InputField(MidnightDate, required=True)
+    optional = graphene.InputField(MidnightDate, required=False)
+    plain_required = graphene.InputField(graphene.DateTime, required=True)
+    plain_optional = graphene.InputField(graphene.DateTime)
+
+def f(i: Terminate) -> None:
+    reveal_type(i.required)
+    reveal_type(i.optional)
+    reveal_type(i.plain_required)
+    reveal_type(i.plain_optional)
+
+[out]
+main:16: note: Revealed type is "datetime.datetime"
+main:17: note: Revealed type is "datetime.datetime | None"
+main:18: note: Revealed type is "datetime.datetime"
+main:19: note: Revealed type is "datetime.datetime | None"
+Success: no issues found in 1 source file
+
+
+[case test_list_of_nullable_custom_scalar_has_a_single_none]
+import datetime
+import graphene
+
+class MidnightDate(graphene.Date):
+    @staticmethod
+    def parse_value(value: str) -> datetime.datetime | None:  # type: ignore[override]
+        return None
+
+class Terminate(graphene.InputObjectType):
+    dates = graphene.InputField(graphene.List(MidnightDate), required=True)
+    non_null_dates = graphene.InputField(graphene.List(graphene.NonNull(MidnightDate)))
+
+def f(i: Terminate) -> None:
+    reveal_type(i.dates)
+    reveal_type(i.non_null_dates)
+
+[out]
+main:14: note: Revealed type is "typing.Sequence[datetime.datetime | None]"
+main:15: note: Revealed type is "typing.Sequence[datetime.datetime] | None"
+Success: no issues found in 1 source file
+
+
+[case test_input_field_default_value_does_not_remove_none]
+import graphene
+
+class Settings(graphene.InputObjectType):
+    flag = graphene.InputField(graphene.Boolean, required=False, default_value=False)
+
+def f(i: Settings) -> None:
+    reveal_type(i.flag)
+
+[out]
+main:7: note: Revealed type is "bool | None"
+Success: no issues found in 1 source file
+
+
+[case test_enum_input_field_and_argument_have_value_and_name]
+from typing import Optional
+import graphene
+
+class Trigger(graphene.Enum):
+    A_VALUE = 'a'
+
+class Data(graphene.InputObjectType):
+    trigger = graphene.InputField(Trigger, required=True)
+
+class Query(graphene.ObjectType):
+    probe = graphene.Field(graphene.String, trigger=graphene.Argument(Trigger, required=True))
+
+    @staticmethod
+    def resolve_probe(_: None, __: graphene.ResolveInfo, trigger: Trigger) -> str:
+        return trigger.value + trigger.name
+
+def f(data: Data) -> str:
+    return data.trigger.value + data.trigger.name
+
+[out]
+Success: no issues found in 1 source file
