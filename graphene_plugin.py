@@ -1,6 +1,5 @@
 # pylint: disable=no-name-in-module
 from dataclasses import dataclass, field
-from itertools import chain
 import re
 from typing import Optional, Callable, Type as TypeOf, List, Any, Dict, cast, Union, Tuple
 
@@ -645,6 +644,85 @@ class BaseObjectInfo:
 
 
 @dataclass
+class MetaInterfaces:
+    """
+    The interfaces that a `Meta` class declares:
+
+    * interfaces: the interface classes that could be told
+    * complete: whether that is all of them. It isn't if some entry can't be told apart (e.g. `Foo('module:Interface')`)
+      or the declaration itself can't be read.
+    """
+
+    interfaces: List[TypeInfo] = field(default_factory=list)
+    complete: bool = True
+
+
+def _find_interfaces_declaration(meta_def: ClassDef) -> Tuple[Optional[AssignmentStmt], bool]:
+    """
+    Given a `Meta` class definition, return the `interfaces = ...` statement that applies to it, and whether that could
+    be told. Like in python, that is the one in the class itself or else the one in the first of its base classes that
+    has one. `None` is returned if there isn't any.
+    """
+
+    info = meta_def.info
+    if not info.mro or info.fallback_to_any:
+        return None, False
+
+    for class_info in info.mro:
+        if class_info.fullname == 'builtins.object':
+            continue
+
+        if not class_info.defn.defs.body:
+            # This class is loaded from the cache, so there is nothing to look into
+            return None, False
+
+        declaration: Optional[AssignmentStmt] = None
+        for statement in class_info.defn.defs.body:
+            if isinstance(statement, AssignmentStmt) and any(
+                isinstance(lvalue, NameExpr) and lvalue.name == 'interfaces' for lvalue in statement.lvalues
+            ):
+                declaration = statement
+
+        if declaration is not None:
+            return declaration, True
+
+    return None, True
+
+
+def _meta_interfaces(meta_def: ClassDef, *, unwrap_calls: bool) -> MetaInterfaces:
+    """
+    Given a `Meta` class definition, return the interfaces it declares (see `_find_interfaces_declaration`). If
+    `unwrap_calls` is set, an entry that is a call (e.g. `wrap(SomeInterface)`) is taken to be the `Interface` that is
+    passed to it, if there is one.
+    """
+
+    declaration, known = _find_interfaces_declaration(meta_def)
+    if not known or (declaration is not None and not isinstance(declaration.rvalue, (TupleExpr, ListExpr))):
+        return MetaInterfaces(complete=False)
+
+    result = MetaInterfaces()
+    if declaration is None:
+        return result
+
+    assert isinstance(declaration.rvalue, (TupleExpr, ListExpr))
+    for item in declaration.rvalue.items:
+        expression = item
+        if unwrap_calls and isinstance(item, CallExpr) and item.args:
+            expression = item.args[0]
+
+        if (
+            isinstance(expression, RefExpr)
+            and isinstance(expression.node, TypeInfo)
+            and (expression is item or _type_is_a(expression.node, GRAPHENE_INTERFACE_NAME))
+        ):
+            result.interfaces.append(expression.node)
+        else:
+            result.complete = False
+
+    return result
+
+
+@dataclass
 class ObjectTypeInfo(BaseObjectInfo):
     """
     Contains information about the defintion of a Graphene `ObjectType` child class, including:
@@ -663,64 +741,70 @@ class ObjectTypeInfo(BaseObjectInfo):
     """
 
     interface_fields: Dict[str, FieldInfo]
+    interfaces_complete: bool = True
     all_fields: Dict[str, FieldInfo] = field(init=False)
 
     def __post_init__(self) -> None:
         self.all_fields = {**self.interface_fields, **self.fields}
 
     @staticmethod
-    def _interface_classdefs_for_meta_classdef(
+    def _meta_interfaces_for_classdef(
         semanal: SemanticAnalyzerPluginInterface, classdef: ClassDef
-    ) -> List[ClassDef]:
-        for statement in classdef.defs.body:
-            if (
-                isinstance(statement, AssignmentStmt)
-                and any(isinstance(lval, NameExpr) and lval.name == 'interfaces' for lval in statement.lvalues)
-            ):
-                if not isinstance(statement.rvalue, TupleExpr):
-                    semanal.fail('"interfaces" attribute in Meta class must be a tuple type', statement)
-                    return []
-
-                # Loop through tuple and add defintions of graphene `Interface`s to the final list.
-                interface_defs: List[ClassDef] = []
-                for item in statement.rvalue.items:
-                    if (
-                        isinstance(item, RefExpr)
-                        and isinstance(item.node, TypeInfo)
-                        and isinstance(item.node.defn, ClassDef)
-                    ):
-                        interface_defs.append(item.node.defn)
-
-                return interface_defs
-
-        return []
-
-    @classmethod
-    def _interfaces_for_classdef(cls, semanal: SemanticAnalyzerPluginInterface, classdef: ClassDef) -> List[ClassDef]:
+    ) -> 'MetaInterfaces':
         for statement in classdef.defs.body:
             if isinstance(statement, ClassDef) and statement.name == 'Meta':
-                return cls._interface_classdefs_for_meta_classdef(semanal, statement)
+                declaration, _ = _find_interfaces_declaration(statement)
+                if (
+                    declaration is not None
+                    and declaration in statement.defs.body
+                    and not isinstance(declaration.rvalue, TupleExpr)
+                ):
+                    semanal.fail('"interfaces" attribute in Meta class must be a tuple type', declaration)
+                    return MetaInterfaces(complete=False)
 
-        return []
+                # Graphene interfaces can be wrapped in a function call (e.g. to resolve an override lazily), so look
+                # into those too. The `Interface` check in there keeps this from misreading unrelated calls.
+                return _meta_interfaces(statement, unwrap_calls=True)
+
+        return MetaInterfaces()
 
     @classmethod
     def _get_interface_fields(
         cls, semanal: SemanticAnalyzerPluginInterface, classdef: ClassDef
-    ) -> Dict[str, FieldInfo]:
-        interface_def_statements = list(
-            chain(*(interface.defs.body for interface in cls._interfaces_for_classdef(semanal, classdef)))
-        )
+    ) -> Tuple[Dict[str, FieldInfo], bool]:
+        """
+        Return the fields of all of the interfaces of a class, and whether the interfaces and their fields could all be
+        told. Like graphene, this includes the fields that an interface inherits from its base classes.
+        """
 
-        return {field.name: field for field in cls._fields_for_statements(semanal, interface_def_statements)}
+        meta_interfaces = cls._meta_interfaces_for_classdef(semanal, classdef)
+        complete = meta_interfaces.complete
+        statements: List[Statement] = []
+
+        for interface in meta_interfaces.interfaces:
+            for base in reversed(interface.mro):
+                if base.fullname in FIELDLESS_BASE_NAMES:
+                    continue
+
+                if not base.defn.defs.body and not base.fullname.startswith('graphene.'):
+                    # This class is loaded from the cache, so there is nothing to look into
+                    complete = False
+
+                statements.extend(base.defn.defs.body)
+
+        fields = {field.name: field for field in cls._fields_for_statements(semanal, statements)}
+        return fields, complete
 
     @classmethod
     def for_classdef(cls, semanal: SemanticAnalyzerPluginInterface, classdef: ClassDef) -> 'ObjectTypeInfo':
         base_info = BaseObjectInfo.for_classdef(semanal, classdef)
+        interface_fields, interfaces_complete = cls._get_interface_fields(semanal, classdef)
 
         return cls(
             name=base_info.name,
             fields=base_info.fields,
-            interface_fields=cls._get_interface_fields(semanal, classdef),
+            interface_fields=interface_fields,
+            interfaces_complete=interfaces_complete,
             resolvers=base_info.resolvers,
             runtime_type=base_info.runtime_type,
         )
@@ -894,42 +978,11 @@ def _own_constructor_fields(
     return fields
 
 
-def _meta_interfaces(meta_def: ClassDef) -> Optional[List[TypeInfo]]:
-    """
-    Given a `Meta` class definition, return the interfaces it declares, or `None` if that can't be told (because they
-    are inherited or declared in some way other than a tuple of classes).
-    """
-
-    declaration: Optional[AssignmentStmt] = None
-    for statement in meta_def.defs.body:
-        if isinstance(statement, AssignmentStmt) and any(
-            isinstance(lvalue, NameExpr) and lvalue.name == 'interfaces' for lvalue in statement.lvalues
-        ):
-            declaration = statement
-
-    if declaration is None:
-        # Without a base class there is nothing to inherit `interfaces` from
-        has_bases = any(not (isinstance(base, RefExpr) and base.fullname == 'builtins.object')
-                        for base in meta_def.base_type_exprs)
-        return None if has_bases else []
-
-    if not isinstance(declaration.rvalue, (TupleExpr, ListExpr)):
-        return None
-
-    interfaces: List[TypeInfo] = []
-    for item in declaration.rvalue.items:
-        if not isinstance(item, RefExpr) or not isinstance(item.node, TypeInfo):
-            return None
-
-        interfaces.append(item.node)
-
-    return interfaces
-
-
 def _declared_interfaces(info: TypeInfo) -> Optional[List[TypeInfo]]:
     """
     Return the interfaces that are declared in the `Meta` class that applies to a class (its own or the nearest one
-    that it inherits), or `None` if that can't be told.
+    that it inherits), or `None` if that can't be told. Unlike when checking resolvers, entries that are calls are not
+    looked into, as the function could well return some other interface, with other fields.
     """
 
     for class_info in info.mro:
@@ -945,7 +998,8 @@ def _declared_interfaces(info: TypeInfo) -> Optional[List[TypeInfo]]:
                 return None
 
             if isinstance(statement, ClassDef) and statement.name == 'Meta':
-                return _meta_interfaces(statement)
+                meta_interfaces = _meta_interfaces(statement, unwrap_calls=False)
+                return meta_interfaces.interfaces if meta_interfaces.complete else None
 
     return []
 
@@ -1206,6 +1260,10 @@ class GraphenePlugin(Plugin):
                     if isinstance(object_info, InterfaceInfo) and resolver.field_name == 'type':
                         # This is not a field resolver. It is the special `Interface` resolver that determines which
                         # `ObjectType` to use at runtime.
+                        continue
+
+                    if isinstance(object_info, ObjectTypeInfo) and not object_info.interfaces_complete:
+                        # Some interface couldn't be looked into, so the field may well be declared there
                         continue
 
                     ctx.api.fail(f'No field with name "{resolver.field_name}" defined', resolver.context)

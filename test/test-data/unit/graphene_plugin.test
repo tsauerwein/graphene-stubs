@@ -2165,7 +2165,7 @@ Found 1 error in 1 file (checked 1 source file)
 
 [case test_object_type_constructor_with_unknown_fields_accepts_anything]
 from typing import Any
-from graphene import ObjectType, Field, Int, relay
+from graphene import ObjectType, Interface, Field, Int, String, relay
 
 def make_field() -> Any:
     ...
@@ -2177,12 +2177,15 @@ class Created(ObjectType):
 class Connection(relay.Connection, node=Created):
     pass
 
-class MetaBase:
-    description = 'a thing'
+def wrap(interface: Any) -> Any:
+    ...
 
-class Inherited(ObjectType):
-    class Meta(MetaBase):
-        pass
+class Named(Interface):
+    title = Field(String)
+
+class Wrapped(ObjectType):
+    class Meta:
+        interfaces = (wrap(Named),)
 
     count = Field(Int)
 
@@ -2192,7 +2195,7 @@ class SubCreated(Created):
 Created(whatever=1)
 SubCreated(whatever=1)
 Connection(edges=[], page_info=None)
-Inherited(count=1)
+Wrapped(title='a', count=1, whatever=2)
 
 [out]
 Success: no issues found in 1 source file
@@ -2213,3 +2216,255 @@ Coordinates(latitude='1.5')
 [out]
 main:10: error: Argument "latitude" to "Coordinates" has incompatible type "str"; expected "float | Decimal | None"  [arg-type]
 Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_resolver_for_interface_field_with_meta_inheriting_interfaces_passes]
+from typing import Any
+from graphene import ObjectType, Interface, Field, String, ResolveInfo
+
+class NameInterface(Interface):
+    name = Field(String)
+
+class MetaBase:
+    interfaces = (NameInterface,)
+
+class Inherited(ObjectType):
+    class Meta(MetaBase):
+        pass
+
+    @staticmethod
+    def resolve_name(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_resolver_for_interface_field_with_interface_wrapped_in_call_passes]
+from typing import Any, Callable, Type
+from graphene import ObjectType, Interface, Field, String, ResolveInfo
+
+class NameInterface(Interface):
+    name = Field(String)
+
+def wrap(base_type: Type[Interface]) -> Callable[[], Type[Interface]]:
+    return lambda: base_type
+
+class Wrapped(ObjectType):
+    class Meta:
+        interfaces = (wrap(NameInterface),)
+
+    @staticmethod
+    def resolve_name(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_resolver_for_interface_field_with_inherited_meta_and_wrapped_interface_passes]
+from typing import Any, Callable, Type
+from graphene import ObjectType, Interface, Field, String, ResolveInfo
+
+class NameInterface(Interface):
+    name = Field(String)
+
+def wrap(base_type: Type[Interface]) -> Callable[[], Type[Interface]]:
+    return lambda: base_type
+
+class MetaBase:
+    interfaces = (wrap(NameInterface),)
+
+class Both(ObjectType):
+    class Meta(MetaBase):
+        pass
+
+    @staticmethod
+    def resolve_name(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_meta_interfaces_win_over_the_ones_of_its_base_class]
+from typing import Any, Tuple, Type
+from graphene import ObjectType, Interface, Field, String, ResolveInfo
+
+class NameInterface(Interface):
+    name = Field(String)
+
+class TitleInterface(Interface):
+    title = Field(String)
+
+class MetaBase:
+    interfaces: Tuple[Type[Interface], ...] = (NameInterface,)
+
+class Own(ObjectType):
+    class Meta(MetaBase):
+        interfaces = (TitleInterface,)
+
+    @staticmethod
+    def resolve_title(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+    @staticmethod
+    def resolve_name(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+[out]
+main:22: error: No field with name "name" defined  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_missing_field_with_inherited_or_wrapped_interfaces_throws]
+from typing import Any, Callable, Type
+from graphene import ObjectType, Interface, Field, String, ResolveInfo
+
+class NameInterface(Interface):
+    name = Field(String)
+
+def wrap(base_type: Type[Interface]) -> Callable[[], Type[Interface]]:
+    return lambda: base_type
+
+class MetaBase:
+    interfaces = (NameInterface,)
+
+class Inherited(ObjectType):
+    class Meta(MetaBase):
+        pass
+
+    @staticmethod
+    def resolve_other(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+class Wrapped(ObjectType):
+    class Meta:
+        interfaces = (wrap(NameInterface),)
+
+    @staticmethod
+    def resolve_other(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+[out]
+main:18: error: No field with name "other" defined  [misc]
+main:26: error: No field with name "other" defined  [misc]
+Found 2 errors in 1 file (checked 1 source file)
+
+
+[case test_unresolvable_interface_skips_the_missing_field_check]
+from typing import Any
+from graphene import ObjectType, Interface, Field, String, Int, ResolveInfo
+
+def lazy(path: str) -> Any:
+    ...
+
+class NameInterface(Interface):
+    name = Field(String)
+
+class Unresolvable(ObjectType):
+    class Meta:
+        interfaces = (NameInterface, lazy('module:OtherInterface'))
+
+    count = Field(Int)
+
+    @staticmethod
+    def resolve_name(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+    @staticmethod
+    def resolve_other(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+    # The other checks still run
+    @staticmethod
+    def resolve_count(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+[out]
+main:26: error: Resolver returns type str, expected type int | None  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_resolvers_of_interface_fields_from_inherited_meta_are_still_checked]
+from typing import Any, Optional
+from graphene import ObjectType, Interface, Field, String, Argument, ResolveInfo
+
+class NameInterface(Interface):
+    name = Field(String, shout=Argument(String))
+
+class MetaBase:
+    interfaces = (NameInterface,)
+
+class Inherited(ObjectType):
+    class Meta(MetaBase):
+        pass
+
+    @staticmethod
+    def resolve_name(root: Any, info: ResolveInfo, shout: Optional[int]) -> str:
+        return ''
+
+class WrongReturn(ObjectType):
+    class Meta(MetaBase):
+        pass
+
+    @staticmethod
+    def resolve_name(root: Any, info: ResolveInfo, shout: Optional[str]) -> int:
+        return 1
+
+[out]
+main:15: error: Parameter "shout" has type int | None, expected type str | None  [misc]
+main:23: error: Resolver returns type int, expected type str | None  [misc]
+Found 2 errors in 1 file (checked 1 source file)
+
+
+[case test_resolver_for_field_an_interface_inherits_passes]
+from typing import Any
+from graphene import ObjectType, Interface, Field, String, ResolveInfo
+
+class BaseInterface(Interface):
+    name = Field(String)
+
+class ChildInterface(BaseInterface):
+    title = Field(String)
+
+class Thing(ObjectType):
+    class Meta:
+        interfaces = (ChildInterface,)
+
+    @staticmethod
+    def resolve_name(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+    @staticmethod
+    def resolve_title(root: Any, info: ResolveInfo) -> str:
+        return ''
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_object_type_constructor_follows_inherited_meta_interfaces]
+from graphene import ObjectType, Interface, Field, Int, String
+
+class Named(Interface):
+    title = Field(String)
+
+class MetaBase:
+    interfaces = (Named,)
+
+class Thing(ObjectType):
+    class Meta(MetaBase):
+        pass
+
+    count = Field(Int)
+
+Thing('a', 1)
+Thing(title='a', count=1)
+Thing(title=1)
+Thing(nope=1)
+
+[out]
+main:17: error: Argument "title" to "Thing" has incompatible type "int"; expected "str | None"  [arg-type]
+main:18: error: Unexpected keyword argument "nope" for "Thing"  [call-arg]
+Found 2 errors in 1 file (checked 1 source file)
