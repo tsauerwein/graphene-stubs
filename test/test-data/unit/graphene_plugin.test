@@ -1918,3 +1918,50 @@ class AddProperty(Mutation):
 
 [out]
 Success: no issues found in 1 source file
+
+
+[case test_enum_instance_has_value_and_name]
+from typing import Optional
+import graphene
+
+class ReferralStatus(graphene.Enum):
+    PENDING = "pending"
+    PAID = "paid"
+
+def resolve(status: Optional[ReferralStatus] = None) -> Optional[str]:
+    if status is None:
+        return None
+    reveal_type(status.name)
+    return status.value
+
+[out]
+main:11: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_enum_class_syntax_member_passes_and_unknown_member_throws]
+import graphene
+
+class ReferralStatus(graphene.Enum):
+    PENDING = "pending"
+
+ReferralStatus.PENDING
+ReferralStatus.MISSING
+
+[out]
+main:7: error: "type[ReferralStatus]" has no attribute "MISSING"  [attr-defined]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_enum_functional_api_member_passes]
+import graphene
+
+CommsDeliveryPreference = graphene.Enum(
+    "CommsDeliveryPreference",
+    [("EMAIL", False), ("POSTAL_MAIL", True)],
+)
+preferred = CommsDeliveryPreference.POSTAL_MAIL
+
+[out]
+Success: no issues found in 1 source file
+

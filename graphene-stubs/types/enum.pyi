@@ -53,6 +53,15 @@ class EnumMeta(SubclassWithMeta_Meta):
 
 
 class Enum(UnmountedType, BaseType, metaclass=EnumMeta):
+    # Resolvers receive Python enum members, which have `name` and `value`.
+    name: Any
+    value: Any
+
+    # `Enum("Name", [...])` returns a new enum class at runtime, but mypy types it as an instance of `Enum`, so
+    # its members are looked up as attributes of an instance.
+    def __getattr__(self, name: str) -> Any:
+        ...
+
     @classmethod
     def __init_subclass_with_meta__(  # type: ignore[override]
             cls,
