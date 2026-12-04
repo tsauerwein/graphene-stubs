@@ -11,12 +11,7 @@ from mypy.nodes import AssignmentStmt, Decorator, CallExpr, Argument, TypeInfo, 
     RefExpr, NameExpr
 from mypy.options import Options
 from mypy.plugin import Plugin, AttributeContext, ClassDefContext, SemanticAnalyzerPluginInterface
-try:
-    from mypy.state import strict_optional_set
-except ImportError:
-    # mypy >= 0.950
-    from mypy.state import state
-    strict_optional_set = state.strict_optional_set
+from mypy.state import state
 from mypy.subtypes import is_subtype, is_equivalent
 from mypy.types import AnyType, CallableType, Instance, TypeOfAny, Type, NoneType, UnionType, UnboundType
 
@@ -693,7 +688,7 @@ class GraphenePlugin(Plugin):
         return None
 
     def get_attribute_hook(self, fullname: str) -> Optional[Callable[[AttributeContext], Type]]:
-        @strict_optional_set(True)
+        @state.strict_optional_set(True)
         def process_gql_schema(ctx: AttributeContext) -> Type:
             """
             Actually perform the type-checking logic for each graphene `ObjectType` child class.
@@ -776,10 +771,9 @@ class GraphenePlugin(Plugin):
                         gql_field.name,
                         object_info.runtime_type,
                         gql_field.context,
-                        False,  # is_lvalue
-                        False,  # is_super
-                        False,  # is_operator
-                        ctx.api.msg,
+                        is_lvalue=False,
+                        is_super=False,
+                        is_operator=False,
                         original_type=object_info.runtime_type,
                         chk=cast(TypeChecker, ctx.api),
                     )
@@ -804,17 +798,17 @@ def plugin(_: str) -> TypeOf[GraphenePlugin]:
 
 def patch_object_type() -> None:
     """
-    Patches `graphene.ObjectType` to make it indexable at runttime. This is necessary for it be
-    generic at typechecking time.
+    Patches `graphene.ObjectType` and `graphene.Interface` to make them indexable at runtime. This is necessary for
+    them to be generic at typechecking time.
     """
     # Lazily import graphene as it is actually an expensive thing to do and we don't want to slow down things at
     # type-checking time.
-    from graphene import ObjectType  # pylint: disable=import-outside-toplevel
+    from graphene import ObjectType, Interface  # pylint: disable=import-outside-toplevel
 
-
-    ObjectTypeMetaclass = type(ObjectType)
-
-    def __getitem__(cls: TypeOf[TypeOf[ObjectType]], _: Any) -> TypeOf[TypeOf[ObjectType]]:
+    def __getitem__(cls: TypeOf[Any], _: Any) -> TypeOf[Any]:
         return cls
 
-    ObjectTypeMetaclass.__getitem__ = __getitem__  # type: ignore
+    # `ObjectType` and `Interface` may or may not share a metaclass, depending on the graphene version.
+    for graphene_type in (ObjectType, Interface):
+        graphene_type_metaclass = type(graphene_type)
+        graphene_type_metaclass.__getitem__ = __getitem__  # type: ignore

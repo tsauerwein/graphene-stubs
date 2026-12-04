@@ -5,12 +5,9 @@ import os.path
 import sys
 import re
 
-import pytest  # type: ignore  # no pytest in typeshed
-
 from mypy.test.config import test_temp_dir
 from mypy.test.data import DataDrivenTestCase, DataSuite
 from mypy.test.helpers import assert_string_arrays_equal
-from mypy.util import try_find_python2_interpreter
 from mypy import api
 
 this_file_dir = os.path.dirname(os.path.realpath(__file__))
@@ -35,18 +32,7 @@ class GraphenePluginTest(DataSuite):
             # '--no-silence-site-packages',
             '--config-file={}/mypy_plugin.ini'.format(inipath),
         ]
-        py2 = testcase.name.lower().endswith('python2')
-        if py2:
-            if try_find_python2_interpreter() is None:
-                pytest.skip()
-                return
-            mypy_cmdline.append('--py2')
-        else:
-            if sys.version_info[:2] == (3, 5):
-                version = (3, 6)  # Always accept variable annotations.
-            else:
-                version = sys.version_info[:2]
-            mypy_cmdline.append('--python-version={}'.format('.'.join(map(str, version))))
+        mypy_cmdline.append('--python-version={}'.format('.'.join(map(str, sys.version_info[:2]))))
 
         program_text = '\n'.join(testcase.input)
         flags = re.search('# flags: (.*)$', program_text, flags=re.MULTILINE)

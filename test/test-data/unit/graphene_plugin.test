@@ -12,7 +12,7 @@ class TestQuery(ObjectType):
 schema = Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "new_arg" of type Union[builtins.str, None] is missing, but required in resolver definition
+main:8: error: Parameter "new_arg" of type str | None is missing, but required in resolver definition  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -29,7 +29,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:6: error: No field with name "field" defined
+main:6: error: No field with name "field" defined  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -48,7 +48,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "new_arg" has type Union[builtins.int, None], expected type Union[builtins.str, None]
+main:8: error: Parameter "new_arg" has type int | None, expected type str | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -67,7 +67,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "new_arg" has type Union[builtins.str, None], expected type builtins.str
+main:8: error: Parameter "new_arg" has type str | None, expected type str  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -86,7 +86,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "new_arg" has type Union[builtins.str, None], expected type builtins.str
+main:8: error: Parameter "new_arg" has type str | None, expected type str  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -105,7 +105,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "new_arg" has type builtins.str, expected type Union[builtins.str, None]
+main:8: error: Parameter "new_arg" has type str, expected type str | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -124,7 +124,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "new_arg" has type builtins.str, expected type Union[builtins.str, None]
+main:8: error: Parameter "new_arg" has type str, expected type str | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -172,7 +172,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:11: error: Parameter "new_arg" has type Union[main.MyEnum, None], expected type Union[builtins.str, None]
+main:11: error: Parameter "new_arg" has type main.MyEnum | None, expected type str | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -237,7 +237,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "new_arg" has type Union[builtins.str, None], expected type Union[builtins.list[Union[builtins.str, None]], None]
+main:8: error: Parameter "new_arg" has type str | None, expected type list[str | None] | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -274,7 +274,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "new_arg" has type Union[builtins.str, None], expected type Union[builtins.dict[Any, Any], None]
+main:8: error: Parameter "new_arg" has type str | None, expected type dict[Any, Any] | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -360,7 +360,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:13: error: Parameter "new_arg" has type Union[builtins.int, None], expected type Union[builtins.str, None]
+main:13: error: Parameter "new_arg" has type int | None, expected type str | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -380,7 +380,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:10: error: "interfaces" attribute in Meta class must be a tuple type
+main:10: error: "interfaces" attribute in Meta class must be a tuple type  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -443,7 +443,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:21: error: Parameter "arg" has type builtins.str, expected type Union[builtins.str, None]
+main:21: error: Parameter "arg" has type str, expected type str | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -565,7 +565,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:7: error: Self argument missing for a non-static method (or an invalid type for self)
+main:7: error: "self" parameter missing for a non-static method (or an invalid type for self)  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -583,8 +583,8 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:7: error: Self argument missing for a non-static method (or an invalid type for self)
-main:7: error: Parameter "new_arg" has type builtins.str, expected type Union[builtins.str, None]
+main:7: error: "self" parameter missing for a non-static method (or an invalid type for self)  [misc]
+main:7: error: Parameter "new_arg" has type str, expected type str | None  [misc]
 Found 2 errors in 1 file (checked 1 source file)
 
 
@@ -633,7 +633,7 @@ class Person(ObjectType[RuntimePerson]):
 Schema(query=Person)
 
 [out]
-main:16: error: Parameter "person" has type main.NotAPerson, expected type main.RuntimePerson
+main:16: error: Parameter "person" has type main.NotAPerson, expected type main.RuntimePerson  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -667,7 +667,7 @@ class Person(ObjectType[RT]):
 Schema(query=Person)
 
 [out]
-main:23: error: Parameter "person" has type Union[main.A, main.B], expected type Union[main.A, main.C]
+main:23: error: Parameter "person" has type main.A | main.B, expected type main.A | main.C  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -718,7 +718,7 @@ class Person(ObjectType):
 Schema(query=Person)
 
 [out]
-main:7: error: Resolver returns type builtins.int, expected type builtins.str
+main:7: error: Resolver returns type int, expected type str  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -755,7 +755,7 @@ class Person(ObjectType[PersonModel]):
 Schema(query=Person)
 
 [out]
-main:26: error: Resolver returns type builtins.list[main.EnemyModel], expected type typing.Sequence[main.AnimalModel]
+main:26: error: Resolver returns type list[main.EnemyModel], expected type typing.Sequence[main.AnimalModel]  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -851,7 +851,7 @@ class Person(ObjectType[PersonModel]):
 Schema(query=Person)
 
 [out]
-main:14: error: Resolver returns type Union[builtins.str, None], expected type builtins.str
+main:14: error: Resolver returns type str | None, expected type str  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -892,9 +892,9 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:10: error: Parameter "name" has type builtins.str, expected type Union[builtins.str, None]
-main:10: error: Parameter "other" has type Union[builtins.str, None], expected type builtins.str
-main:10: error: Parameter "some_list" has type Union[builtins.list[Union[builtins.str, None]], None], expected type builtins.list[builtins.str]
+main:12: error: Parameter "name" has type str, expected type str | None  [misc]
+main:12: error: Parameter "other" has type str | None, expected type str  [misc]
+main:12: error: Parameter "some_list" has type list[str | None] | None, expected type list[str]  [misc]
 Found 3 errors in 1 file (checked 1 source file)
 
 
@@ -962,11 +962,11 @@ class Mutations(ObjectType):
 Schema(mutation=Mutations, query=Query, types=(HiddenType,))
 
 [out]
-main:9: error: Resolver returns type Union[builtins.str, None], expected type builtins.str
-main:19: error: Resolver returns type Union[builtins.str, None], expected type builtins.str
-main:28: error: Resolver returns type Union[builtins.str, None], expected type builtins.str
-main:40: error: Resolver returns type builtins.int, expected type builtins.str
-main:48: error: Resolver returns type Union[builtins.bool, None], expected type builtins.bool
+main:9: error: Resolver returns type str | None, expected type str  [misc]
+main:19: error: Resolver returns type str | None, expected type str  [misc]
+main:28: error: Resolver returns type str | None, expected type str  [misc]
+main:40: error: Resolver returns type int, expected type str  [misc]
+main:48: error: Resolver returns type bool | None, expected type bool  [misc]
 Found 5 errors in 1 file (checked 1 source file)
 
 
@@ -992,7 +992,7 @@ Schema(query=Person)
 Schema(query=Person)
 
 [out]
-main:14: error: Resolver returns type Union[builtins.str, None], expected type builtins.str
+main:14: error: Resolver returns type str | None, expected type str  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -1060,7 +1060,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:8: error: Parameter "my_arg" has type Union[builtins.str, None], expected type builtins.str
+main:8: error: Parameter "my_arg" has type str | None, expected type str  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -1117,7 +1117,7 @@ class Person(ObjectType[PersonModel]):
 
 
 [out]
-main:12: error: Field expects type builtins.str but main.PersonModel.name has type Union[builtins.str, None]
+main:12: error: Field expects type str but main.PersonModel.name has type str | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -1156,7 +1156,7 @@ class Person(ObjectType[PersonModel]):
 
 
 [out]
-main:12: error: "PersonModel" has no attribute "first_name"
+main:12: error: "PersonModel" has no attribute "first_name"  [attr-defined]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -1193,7 +1193,7 @@ class TestQuery(graphene.ObjectType):
 
 
 [out]
-main:10: error: Resolver returns type Union[builtins.str, None], expected type Union[builtins.int, None]
+main:10: error: Resolver returns type str | None, expected type int | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -1211,7 +1211,7 @@ class Person(Interface):
         return 'Josh'
 
 [out]
-main:10: error: Parameter "foo" has type builtins.int, expected type Union[builtins.str, None]
+main:10: error: Parameter "foo" has type int, expected type str | None  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -1229,7 +1229,7 @@ class Person(Interface):
         return None
 
 [out]
-main:10: error: Resolver returns type Union[builtins.str, None], expected type builtins.str
+main:10: error: Resolver returns type str | None, expected type str  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -1255,7 +1255,7 @@ class Person(Interface[PersonModel]):
         return None
 
 [out]
-main:18: error: Parameter "person" has type main.AnimalModel, expected type main.PersonModel
+main:18: error: Parameter "person" has type main.AnimalModel, expected type main.PersonModel  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 
@@ -1290,7 +1290,7 @@ class Business(ObjectType):
 
 
 [out]
-main:26: error: Resolver returns type builtins.list[main.AnimalModel], expected type typing.Sequence[main.PersonModel]
+main:26: error: Resolver returns type list[main.AnimalModel], expected type typing.Sequence[main.PersonModel]  [misc]
 Found 1 error in 1 file (checked 1 source file)
 
 [case test_interface_no_errors_passes]

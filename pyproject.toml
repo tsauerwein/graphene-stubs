@@ -11,7 +11,7 @@ license = { text = "MIT License" }
 authors = [{ name = "Cohen Karnell", email = "cohen@trialspark.com" }]
 requires-python = ">=3.10"
 dependencies = [
-    "mypy>=0.750",
+    "mypy>=2.3.1",
     "typing-extensions>=3.6.5",
 ]
 classifiers = [
