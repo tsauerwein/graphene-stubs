@@ -565,8 +565,7 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:7: error: "self" parameter missing for a non-static method (or an invalid type for self)  [misc]
-Found 1 error in 1 file (checked 1 source file)
+Success: no issues found in 1 source file
 
 
 [case test_non_static_resolver_with_inaccurate_annotation_throws]
@@ -583,9 +582,226 @@ class TestQuery(ObjectType):
 Schema(query=TestQuery)
 
 [out]
-main:7: error: "self" parameter missing for a non-static method (or an invalid type for self)  [misc]
 main:7: error: Parameter "new_arg" has type str, expected type str | None  [misc]
-Found 2 errors in 1 file (checked 1 source file)
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_undecorated_resolver_with_wrong_return_type_throws]
+from graphene import ObjectType, Field, ResolveInfo, String, Schema
+
+class TestQuery(ObjectType):
+    field = Field(String)
+
+    def resolve_field(_: None, __: ResolveInfo) -> int:
+        return 1
+
+
+Schema(query=TestQuery)
+
+[out]
+main:6: error: Resolver returns type int, expected type str | None  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_undecorated_resolver_with_missing_field_throws]
+from typing import Optional
+from graphene import ObjectType, ResolveInfo, Schema
+
+class TestQuery(ObjectType):
+    def resolve_field(_: None, __: ResolveInfo) -> Optional[str]:
+        return 'hi'
+
+
+Schema(query=TestQuery)
+
+[out]
+main:5: error: No field with name "field" defined  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_undecorated_resolver_on_interface_passes]
+from typing import Optional
+from graphene import Interface, ObjectType, Field, ResolveInfo, String, Schema
+
+class TestInterface(Interface):
+    field = Field(String)
+
+    def resolve_field(_: None, __: ResolveInfo) -> Optional[str]:
+        return 'hi'
+
+class TestQuery(ObjectType):
+    class Meta:
+        interfaces = (TestInterface,)
+
+Schema(query=TestQuery)
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_undecorated_resolver_on_interface_with_wrong_argument_type_throws]
+from typing import Optional
+from graphene import Interface, ObjectType, Field, Argument, ResolveInfo, String, Schema
+
+class TestInterface(Interface):
+    field = Field(String, new_arg=Argument(String))
+
+    def resolve_field(_: None, __: ResolveInfo, new_arg: int) -> Optional[str]:
+        return 'hi'
+
+class TestQuery(ObjectType):
+    class Meta:
+        interfaces = (TestInterface,)
+
+Schema(query=TestQuery)
+
+[out]
+main:7: error: Parameter "new_arg" has type int, expected type str | None  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_undecorated_resolver_mixed_with_static_and_class_resolvers_passes]
+from typing import Optional
+from graphene import ObjectType, Field, ResolveInfo, String, Schema
+
+class TestQuery(ObjectType):
+    first = Field(String)
+    second = Field(String)
+    third = Field(String)
+
+    def resolve_first(_: None, __: ResolveInfo) -> Optional[str]:
+        return 'hi'
+
+    @staticmethod
+    def resolve_second(_: None, __: ResolveInfo) -> Optional[str]:
+        return 'hi'
+
+    @classmethod
+    def resolve_third(cls, _: None, __: ResolveInfo) -> Optional[str]:
+        return 'hi'
+
+
+Schema(query=TestQuery)
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_non_resolver_method_is_still_a_normal_method]
+from graphene import ObjectType, Field, String, Schema
+
+class TestQuery(ObjectType):
+    field = Field(String)
+
+    def helper(account: int) -> int:
+        return 1
+
+
+Schema(query=TestQuery)
+
+[out]
+main:6: error: "self" parameter missing for a non-static method (or an invalid type for self)  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_custom_decorated_undecorated_resolver_passes]
+from typing import Any, Callable, Optional, TypeVar
+from graphene import ObjectType, Field, ResolveInfo, String, Schema
+
+F = TypeVar('F', bound=Callable[..., Any])
+
+def my_decorator(func: F) -> F:
+    return func
+
+class Account:
+    name: str
+
+class TestQuery(ObjectType):
+    field = Field(String)
+
+    @my_decorator
+    def resolve_field(account: Account, __: ResolveInfo) -> Optional[str]:
+        return account.name
+
+
+Schema(query=TestQuery)
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_custom_decorated_resolver_with_self_named_argument_passes]
+from typing import Any, Callable, Optional, TypeVar
+from graphene import ObjectType, Field, ResolveInfo, String, Schema
+
+F = TypeVar('F', bound=Callable[..., Any])
+
+def my_decorator(func: F) -> F:
+    return func
+
+class Account:
+    name: str
+
+class TestQuery(ObjectType):
+    field = Field(String)
+
+    @my_decorator
+    def resolve_field(self: Account, __: ResolveInfo) -> Optional[str]:
+        return self.name
+
+
+Schema(query=TestQuery)
+
+[out]
+Success: no issues found in 1 source file
+
+
+[case test_custom_decorated_resolver_with_wrong_argument_type_throws]
+from typing import Any, Callable, Optional, TypeVar
+from graphene import ObjectType, Field, Argument, ResolveInfo, String, Schema
+
+F = TypeVar('F', bound=Callable[..., Any])
+
+def my_decorator(func: F) -> F:
+    return func
+
+class TestQuery(ObjectType):
+    field = Field(String, new_arg=Argument(String))
+
+    @my_decorator
+    def resolve_field(_: None, __: ResolveInfo, new_arg: int) -> Optional[str]:
+        return 'hi'
+
+
+Schema(query=TestQuery)
+
+[out]
+main:13: error: Parameter "new_arg" has type int, expected type str | None  [misc]
+Found 1 error in 1 file (checked 1 source file)
+
+
+[case test_custom_decorated_staticmethod_resolver_passes]
+from typing import Any, Callable, Optional, TypeVar
+from graphene import ObjectType, Field, ResolveInfo, String, Schema
+
+F = TypeVar('F', bound=Callable[..., Any])
+
+def my_decorator(func: F) -> F:
+    return func
+
+class TestQuery(ObjectType):
+    field = Field(String)
+
+    @my_decorator
+    @staticmethod
+    def resolve_field(_: None, __: ResolveInfo) -> Optional[str]:
+        return 'hi'
+
+
+Schema(query=TestQuery)
+
+[out]
+Success: no issues found in 1 source file
 
 
 [case test_resolver_with_inaccurate_previous_argument_passes]

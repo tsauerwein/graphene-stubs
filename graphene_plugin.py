@@ -116,6 +116,29 @@ def _get_func_def(expression: Statement) -> Optional[FuncDef]:
     return None
 
 
+def _mark_undecorated_resolvers_static(classdef: ClassDef) -> None:
+    """
+    Mark every `resolve_*` method of the given class that isn't a `@staticmethod` or `@classmethod` as static.
+    Graphene calls these as plain functions (see `graphene.utils.get_unbound_function`), so their first argument is
+    the parent value, not `self`. Methods wrapped in other decorators (e.g. `@rate_limit(...)`) are included.
+
+    This runs before the class body has been analyzed, so decorators are recognised by name.
+    """
+
+    for statement in classdef.defs.body:
+        funcdef = _get_func_def(statement)
+        if funcdef is None or not funcdef.name.startswith('resolve_'):
+            continue
+
+        if isinstance(statement, Decorator) and any(
+            isinstance(decorator, NameExpr) and decorator.name in ('staticmethod', 'classmethod')
+            for decorator in statement.original_decorators
+        ):
+            continue
+
+        funcdef.is_static = True
+
+
 def _get_func_def_ret_type(semanal: SemanticAnalyzerPluginInterface, funcdef: FuncDef) -> Type:
     """
     Given a `FuncDef`, return its return-type (or `Any`)
@@ -657,6 +680,11 @@ class GraphenePlugin(Plugin):
             Collect type information about graphene `ObjectType` child classes. This plugin is invoked
             during semantic analysis.
             """
+
+            # Graphene unwraps resolvers from the class at runtime, so undecorated `resolve_*` methods
+            # are written without `self`. Mark them as static so mypy doesn't report a missing `self`.
+            # This is done before deferring so it happens as early as possible.
+            _mark_undecorated_resolvers_static(ctx.cls)
 
             if not ctx.api.final_iteration:
                 ctx.api.defer()
