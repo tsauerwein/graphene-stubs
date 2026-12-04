@@ -33,7 +33,7 @@ py-modules = ["graphene_plugin", "graphene_typing"]
 packages = ["graphene-stubs"]
 
 [tool.setuptools.package-data]
-"graphene-stubs" = ["**/*.pyi"]
+"*" = ["**/*.pyi"]
 
 [tool.uv]
 # Mypy can only discover the stubs through a plain `.pth` entry, not through the import hook that setuptools'
