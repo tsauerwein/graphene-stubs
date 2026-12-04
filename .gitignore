@@ -3,3 +3,8 @@
 
 # IDE configs
 .vscode
+
+# Build artifacts
+dist/
+build/
+graphene_stubs.egg-info/
