@@ -27,7 +27,13 @@ class InputObjectTypeContainer(dict, BaseType):
         ...
 
 
-class InputObjectType(UnmountedType, BaseType):
+class InputObjectType(UnmountedType, BaseType, Dict[str, Any]):
+    # Resolvers receive a generated `InputObjectTypeContainer` subclass (a real `dict`) but annotate it with the
+    # declared class, so the declared class is typed as a dict too. `dict` sets `__hash__` to `None`, while
+    # `OrderedType` defines it, hence the override.
+    def __hash__(self) -> int:  # type: ignore[override]
+        ...
+
     @classmethod
     def __init_subclass_with_meta__(  # type: ignore[override]
         cls,

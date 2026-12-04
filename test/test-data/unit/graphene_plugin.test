@@ -1854,3 +1854,67 @@ Schema(query=Query)
 
 [out]
 Success: no issues found in 1 source file
+
+
+[case test_input_object_type_is_dict_like]
+from graphene import InputObjectType, InputField, Int, String
+
+class AddPropertyInput(InputObjectType):
+    account_number = InputField(String, required=True)
+    count = InputField(Int)
+
+value = AddPropertyInput(account_number="a", count=2)
+reveal_type(value["account_number"])
+value["count"] = 3
+print(value.get("count"), "count" in value, len(value), hash(value))
+for key, item in value.items():
+    reveal_type(key)
+    reveal_type(item)
+
+[out]
+main:8: note: Revealed type is "Any"
+main:12: note: Revealed type is "str"
+main:13: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_input_object_type_keeps_typed_field_attributes]
+from graphene import InputObjectType, InputField, Int, String
+
+class AddPropertyInput(InputObjectType):
+    account_number = InputField(String, required=True)
+    count = InputField(Int)
+
+value = AddPropertyInput(account_number="a")
+reveal_type(value.account_number)
+reveal_type(value.count)
+reveal_type(AddPropertyInput.count)
+reveal_type(value["count"])
+
+[out]
+main:8: note: Revealed type is "str"
+main:9: note: Revealed type is "int | None"
+main:10: note: Revealed type is "graphene.types.inputfield.InputField"
+main:11: note: Revealed type is "Any"
+Success: no issues found in 1 source file
+
+
+[case test_mutation_indexes_its_input_object_type_argument]
+from graphene import Argument, Boolean, InputField, InputObjectType, Mutation, ResolveInfo, String
+
+class AddPropertyInput(InputObjectType):
+    account_number = InputField(String, required=True)
+
+class AddProperty(Mutation):
+    class Arguments:
+        input = Argument(AddPropertyInput, required=True)
+
+    ok = Boolean()
+
+    def mutate(self, info: ResolveInfo, input: AddPropertyInput) -> "AddProperty":
+        for key, item in input.items():
+            print(key, item)
+        return AddProperty(ok=bool(input["account_number"]))
+
+[out]
+Success: no issues found in 1 source file
